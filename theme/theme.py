@@ -777,6 +777,17 @@ def xfconf(*args):
     return subprocess.run(["xfconf-query", "-c", "xfwm4", *args], capture_output=True, text=True)
 
 
+# Sombras blandas del compositor: con el tema aplicado se apagan para que las
+# ventanas flotantes se vean como diálogos pixel-art, sin halo.
+SHADOW_PROPS = ("show_frame_shadow", "show_popup_shadow", "show_dock_shadow")
+
+
+def shadow_value(prop):
+    """Valor actual de una propiedad de sombra; cadena vacía si no existe."""
+    r = xfconf("-p", f"/general/{prop}")
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
 def build():
     if OUT.exists():
         shutil.rmtree(OUT)
@@ -818,6 +829,9 @@ def apply():
             shutil.copy2(conf, BACKUP / conf.name)
     if not (BACKUP / "xfwm4-theme").exists():
         (BACKUP / "xfwm4-theme").write_text(xfconf("-p", "/general/theme").stdout.strip() + "\n")
+    # Una línea por propiedad; vacío = no existía (revert la borra con -r).
+    if not (BACKUP / "xfwm4-shadows").exists():
+        (BACKUP / "xfwm4-shadows").write_text("".join(f"{p}={shadow_value(p)}\n" for p in SHADOW_PROPS))
     print(f"copia de seguridad en {BACKUP}")
     switch()
 
@@ -847,6 +861,10 @@ def switch():
     r = xfconf("-p", "/general/theme", "-n", "-t", "string", "-s", XFWM_NAME)
     if r.returncode:
         sys.exit(f"xfconf-query falló: {r.stderr.strip()}")
+    for prop in SHADOW_PROPS:
+        r = xfconf("-p", f"/general/{prop}", "-n", "-t", "bool", "-s", "false")
+        if r.returncode:
+            sys.exit(f"xfconf-query falló: {r.stderr.strip()}")
     print(f"activado ({'claro' if LIGHT else 'oscuro'}): xfwm4={XFWM_NAME}, LXQt={LXQT_NAME}, "
           f"iconos={ICON_NAME}, rofi={ROFI_THEME.name}")
 
@@ -859,8 +877,15 @@ def revert():
             shutil.copy2(BACKUP / conf.name, conf)
     old = (BACKUP / "xfwm4-theme").read_text().strip() or "Default"
     xfconf("-p", "/general/theme", "-s", old)
+    if (BACKUP / "xfwm4-shadows").exists():
+        for line in (BACKUP / "xfwm4-shadows").read_text().splitlines():
+            prop, _, value = line.partition("=")
+            if value:
+                xfconf("-p", f"/general/{prop}", "-n", "-t", "bool", "-s", value)
+            else:
+                xfconf("-p", f"/general/{prop}", "-r")   # no existía: se borra
     shutil.rmtree(BACKUP)
-    print(f"restaurado: xfwm4={old}, lxqt.conf, panel.conf y rofi originales")
+    print(f"restaurado: xfwm4={old}, sombras de ventanas, lxqt.conf, panel.conf y rofi originales")
 
 
 if __name__ == "__main__":

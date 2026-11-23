@@ -237,7 +237,7 @@ marcos de las ventanas pasan a claro u oscuro en vivo. pixel-desk recuerda la
 
 | Pieza | Resultado |
 |---|---|
-| **xfwm4** `PixelDesk` | marcos de 3 px, esquinas escalonadas, botones con glifos 5×5; naranja la activa, gris las demás |
+| **xfwm4** `PixelDesk` | marcos de 3 px, esquinas escalonadas, botones con glifos 5×5; naranja la activa, gris las demás. Sin sombras blandas del compositor (se restauran con `revert`) |
 | **LXQt** `pixel-desk` | panel negro con línea de acento, nada redondeado, paleta Qt a juego, fuente Silkscreen |
 | **Menú** | el colibrí de LXQt que trae Debian, redibujado en 12×12 |
 | **rofi** | marco de 3 px, selección en bloque, fuente VT323, iconos pixel-art |
