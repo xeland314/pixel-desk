@@ -402,6 +402,9 @@ function setSelected(it) {
   selected = it;
   selStep = step;
   labelEl.className = '';
+  delete labelEl.dataset.pop;           // reinicia la entrada del globo (2 cuadros)
+  void labelEl.offsetWidth;
+  if (it) labelEl.dataset.pop = '1';
   dirty = true;
 }
 
@@ -424,7 +427,8 @@ function updateOverlay() {
   top.y = bounds.max.y;
   const at = toScreen(top);
   const m = meta[selected.id] || { label: selected.id.toUpperCase(), hint: '' };
-  titleEl.textContent = m.label;
+  const n = order.indexOf(selected) + 1;
+  titleEl.textContent = n > 0 && n < 10 ? `[${n}] ${m.label}` : m.label;
   if (performance.now() > busyUntil) {
     labelEl.className = '';
     hintEl.textContent = selected.id === 'music' && music && music.title

@@ -174,13 +174,34 @@ body.desktop .room-body { bottom: 96px; }   /* deja sitio al panel de LXQt */
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-top: calc(var(--u) * 2);
+  margin-top: calc(var(--u) * -1);      /* la cola corta el borde de abajo del globo */
   margin-bottom: calc(var(--u) * 2);
 }
-.label-arrow i { display: block; height: var(--u); background: var(--accent); }
-.label-arrow i:nth-child(1) { width: calc(var(--u) * 5); }
-.label-arrow i:nth-child(2) { width: calc(var(--u) * 3); }
-.label-arrow i:nth-child(3) { width: var(--u); }
+/* Cola escalonada de 1 px por fila: contorno de acento, relleno de panel. */
+.label-arrow i {
+  display: block;
+  box-sizing: border-box;
+  height: var(--u);
+  background: var(--panel);
+  border: 0 solid var(--accent);
+  border-width: 0 var(--u);
+}
+.label-arrow i:nth-child(1) { width: calc(var(--u) * 7); }
+.label-arrow i:nth-child(2) { width: calc(var(--u) * 5); }
+.label-arrow i:nth-child(3) { width: calc(var(--u) * 3); }
+.label-arrow i:nth-child(4) { width: var(--u); border-width: 0; background: var(--accent); }
+
+/* Entrada al cambiar de objeto: 2 cuadros (más chico y bajo, luego casi), después fijo. */
+#label[data-pop] .label-box,
+#label[data-pop] .label-arrow {
+  transform-origin: 50% 100%;
+  animation: label-pop 250ms steps(1, end);
+}
+@keyframes label-pop {
+  0%   { transform: translateY(calc(var(--u) * 3)) scale(0.7); }
+  50%  { transform: translateY(var(--u)) scale(0.9); }
+  100% { transform: none; }
+}
 
 /* ── HUD ────────────────────────────────────────────────────────────────── */
 .hud {
