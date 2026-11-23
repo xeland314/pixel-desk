@@ -1,0 +1,5 @@
+{
+  "_nota": "Ubicación para el clima de la ventana (Open-Meteo, sin clave). Copia este archivo a ~/.config/pixel-desk/weather.json y pon tus coordenadas. Ejemplo: Quito.",
+  "latitude": -0.2299,
+  "longitude": -78.5250
+}

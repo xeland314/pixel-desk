@@ -11,6 +11,7 @@ import monitor from './rooms/monitor.js';
 import calendar from './rooms/calendar.js';
 import rack from './rooms/rack.js';
 import { createPanels } from './panels.js';
+import { WEATHER_CATS, POLL_MS, isAnimated, drawClouds, drawWeather, nextFlash, createGodRays } from './scene/weather.js';
 import { buildCat } from './cat.js';
 import { createLighting, LAYER_FX } from './scene/lighting.js';
 import { createPostFx } from './scene/postfx.js';
@@ -350,22 +351,33 @@ item('leave', 88, -37, 34, (g) => {
 // Web: ventana de navegador colgada en la pared; el cielo sigue la hora.
 item('browser', 30, 40, -44, (g) => {
   box(g, 58, 42, 3, C.gray, 0, 0, 0);
+  // Clima real: /api/weather cada 15 min (solo se pide; se redibuja si cambia).
+  // Depuración: ?weather=rain|fog|storm|cloudy|clear|snow fuerza la categoría.
+  const forced = WEATHER_CATS.includes(params.get('weather')) ? params.get('weather') : '';
+  let cat = forced || 'clear';
+  let wstep = 0;
+  let flash = 0;
   const sky = pixelTexture(52, 36, (c, w, h) => {
     const hr = new Date().getHours();
     const night = hr < 6 || hr >= 19;
     const dusk = hr === 6 || hr === 18;
+    const clear = cat === 'clear';
     c.fillStyle = night ? MOOD.night : dusk ? C.rust : C.alt;
     c.fillRect(0, 0, w, h);
-    if (night) {
+    if (night && clear) {
       c.fillStyle = C.cream;
       for (const [x, y] of [[6, 12], [15, 20], [24, 10], [44, 24], [31, 26], [10, 28], [47, 12]]) c.fillRect(x, y, 1, 1);
       c.fillRect(36, 12, 6, 6); c.fillStyle = MOOD.night; c.fillRect(39, 11, 5, 5);   // luna
-    } else {
+    } else if (clear) {
       c.fillStyle = dusk ? C.orange : C.num; c.fillRect(36, 12, 7, 7);                // sol
-      c.fillStyle = C.cream; c.fillRect(6, 15, 12, 3); c.fillRect(9, 13, 6, 2);       // nube
     }
+    drawClouds(c, cat, night ? C.gray : C.cream, C.gray);                             // nubes
     c.fillStyle = C.str; c.fillRect(0, 30, w, 6);                                     // colinas
     c.fillRect(4, 28, 16, 2); c.fillRect(30, 27, 18, 3);
+    drawWeather(c, w, h, cat, wstep, {
+      fog: night ? C.gray : C.cream, rain: night ? C.alt : C.cream, glint: C.cream,
+      snow: C.cream, bolt: C.num,
+    }, flash > 0);
     c.fillStyle = C.panel2; c.fillRect(0, 0, w, 7);                                   // barra
     c.fillStyle = C.bad; c.fillRect(2, 2, 3, 3);
     c.fillStyle = C.num; c.fillRect(7, 2, 3, 3);
@@ -373,10 +385,41 @@ item('browser', 30, 40, -44, (g) => {
     c.fillStyle = C.line; c.fillRect(18, 2, 30, 3);
   });
   screen(g, 52, 36, sky.t, 0, 21, 1.7);
+  const rays = createGodRays(THREE, g, C.cream);
+  const setCat = (next) => {
+    if (next === cat) return;
+    cat = next;
+    flash = 0;
+    sky.redraw();
+    syncRays();
+    dirty = true;
+  };
+  const syncRays = () => {
+    const hr = new Date().getHours();
+    rays.visible = cat === 'clear' && hr >= 7 && hr < 18;
+  };
+  syncRays();
+  const poll = async () => {
+    if (forced) return;
+    try {
+      const r = await fetch('/api/weather', { headers: { 'X-Desk-Token': TOKEN } });
+      const d = await r.json();
+      if (d.ok && WEATHER_CATS.includes(d.cat)) setCat(d.cat);
+    } catch { /* sin red: se queda el cielo actual */ }
+  };
+  poll();
+  setInterval(poll, POLL_MS);
   let lastHour = -1;
   tickers.push((step, now) => {
-    if (now.getHours() !== lastHour) { lastHour = now.getHours(); sky.redraw(); return true; }
-    return false;
+    let changed = false;
+    if (now.getHours() !== lastHour) { lastHour = now.getHours(); syncRays(); changed = true; }
+    if (isAnimated(cat)) {
+      wstep = step;
+      flash = nextFlash(cat, flash);
+      changed = true;
+    }
+    if (changed) sky.redraw();
+    return changed;
   });
 });
 
