@@ -185,13 +185,25 @@
 .day.out.we .num { color: var(--ink); }
 .day.today { background: var(--accent-dim); }
 .day.today .num {
-  background: var(--accent);
-  color: var(--ground);
-  box-shadow:
-    0 calc(var(--u) * -1) 0 0 var(--accent),
-    0 var(--u) 0 0 var(--accent),
-    calc(var(--u) * -1) 0 0 0 var(--accent),
-    var(--u) 0 0 0 var(--accent);
+  position: relative;
+  box-sizing: border-box;
+  min-width: calc(var(--u) * 13);   /* ancho fijo para que el aro quepa igual con 1 o 2 cifras */
+  text-align: center;
+  color: var(--ink);
+}
+/* 8 u de alto: sobresale un poco de la franja de número, pero no toca los eventos;
+   bajado medio u para no pisar el borde de selección de la celda */
+.day.today .num .ring {
+  position: absolute;
+  left: 0;
+  top: calc(50% + var(--u) * 0.5);
+  transform: translateY(-50%);
+  width: 100%;
+  height: calc(var(--u) * 8);
+  fill: var(--sem-bad);
+  shape-rendering: crispEdges;
+  pointer-events: none;
+  overflow: visible;
 }
 .day.today .blink {
   width: calc(var(--u) * 3);
