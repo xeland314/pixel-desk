@@ -4,6 +4,8 @@
 // duros y tramados en damero. La categoría viene de /api/weather
 // (clear | cloudy | fog | rain | storm | snow).
 
+import { LAYER_FX } from './lighting.js';
+
 export const WEATHER_CATS = ['clear', 'cloudy', 'fog', 'rain', 'storm', 'snow'];
 export const POLL_MS = 15 * 60 * 1000;
 export const TOP = 7;               // la barra del navegador ocupa las filas 0..6
@@ -108,6 +110,7 @@ export function createGodRays(THREE, g, color) {
       color, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide,
     }));
     m.renderOrder = 5;
+    m.layers.set(LAYER_FX);           // fuera de la máscara del contorno
     grp.add(m);
   }
   grp.visible = false;

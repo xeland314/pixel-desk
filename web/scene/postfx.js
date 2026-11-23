@@ -5,6 +5,7 @@
 //    una máscara (profundidad compartida: lo tapado por otros no se contornea).
 // Solo se ejecuta cuando la escena está sucia; no hay render continuo.
 import * as THREE from '../vendor/three.module.js';
+import { LAYER_FX } from './lighting.js';
 
 const vert = `
 varying vec2 vUv;
@@ -96,9 +97,11 @@ export function createPostFx({ renderer, scene, camera, outlineColor, levels = 2
   /** Grupo seleccionado (o null): sus mallas pasan a la capa 1 de la máscara. */
   let target = null;
   function setTarget(group) {
-    if (target) target.traverse((o) => o.layers.disable(1));
+    // Los planos translúcidos (capa LAYER_FX: «Z», notas, rayos…) no cuentan.
+    const mark = (on) => (o) => { if (!o.layers.isEnabled(LAYER_FX)) { if (on) o.layers.enable(1); else o.layers.disable(1); } };
+    if (target) target.traverse(mark(false));
     target = group;
-    if (target) target.traverse((o) => o.layers.enable(1));
+    if (target) target.traverse(mark(true));
   }
 
   function setSize(w, h) {

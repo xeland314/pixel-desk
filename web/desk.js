@@ -344,6 +344,7 @@ item('music', 46, 0, 0, (g) => {
   const notes = [0, 1, 2].map(() => {
     const m = screen(g, 5, 7, noteTex[0], 0, 0, 18);
     m.material.transparent = true;
+    m.layers.set(LAYER_FX);           // fuera de la máscara del contorno
     m.visible = false;
     return { m, age: -1, x: 0 };
   });

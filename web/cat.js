@@ -17,6 +17,7 @@
 // Depuración: ?cat=nap|belly|night (rutina inmediata; night simula la noche)
 // o ?cat=pose:<nombre> para congelar una pose (sit, stand, curl, belly, bow…).
 import * as THREE from './vendor/three.module.js';
+import { LAYER_FX } from './scene/lighting.js';
 
 const TAU = Math.PI * 2;
 const NAP_MS = 8 * 60 * 1000;
@@ -192,6 +193,7 @@ export function buildCat(parent, C) {
   const zs = [5, 4].map((s) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), new THREE.MeshBasicMaterial({ map: zt, transparent: true, alphaTest: 0.5 }));
     m.visible = false;
+    m.layers.set(LAYER_FX);           // fuera de la máscara del contorno
     parent.add(m);
     return m;
   });
