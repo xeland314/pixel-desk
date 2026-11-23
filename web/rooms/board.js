@@ -71,6 +71,28 @@ function corkTexture(theme) {
   return cv.toDataURL('image/png');
 }
 
+// Textura de washi tape: 4x4 px con franjas duras en dos tonos semitransparentes
+function tapeTexture() {
+  const cs = getComputedStyle(document.documentElement);
+  const rgb = hexToRgb(cs.getPropertyValue('--cat-cream') || '#f9e6c6');
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 4;
+  const g = cv.getContext('2d');
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
+    g.fillStyle = `rgba(${rgb.join(',')},${(x + y) % 4 === 0 ? 0.95 : 0.6})`;
+    g.fillRect(x, y, 1, 1);
+  }
+  return cv.toDataURL('image/png');
+}
+
+// Hash FNV-1a: la misma nota siempre sale con el mismo giro y el mismo pin
+function hash32(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return h >>> 0;
+}
+const PIN_CLASSES = ['pin-0', 'pin-1', 'pin-2', 'pin-3'];
+
 const uid = () => `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 export default {
@@ -80,6 +102,7 @@ export default {
 
   mount(root, ctx) {
     root.style.setProperty('--cork', `url(${corkTexture(ctx.theme)})`);
+    root.style.setProperty('--tape', `url(${tapeTexture()})`);
     root.innerHTML = `
       <div class="board">
         <div class="board-bar">
@@ -168,6 +191,10 @@ export default {
       el.dataset.id = card.id;
       el.dataset.c = c;
       el.dataset.i = i;
+      // giro de −2° a +2° en pasos de 0.5° y pin de color, ambos fijos por id
+      const h = hash32(String(card.id ?? ''));
+      el.style.rotate = `${((h % 9) - 4) * 0.5}deg`;
+      el.classList.add(PIN_CLASSES[(h >>> 16) % PIN_CLASSES.length]);
       if (editing && editing.card === card) {
         el.classList.add('editing');
         const ta = document.createElement('textarea');
@@ -462,12 +489,17 @@ export default {
       if (!drag.on) {
         if (Math.hypot(ev.clientX - drag.x0, ev.clientY - drag.y0) < 6) return;
         drag.on = true;
+        // medida sin giro para que el puntero agarre la nota en el sitio correcto
+        const turn = drag.el.style.rotate;
+        drag.el.style.rotate = 'none';
         const r = drag.el.getBoundingClientRect();
+        drag.el.style.rotate = turn;
         drag.dx = drag.x0 - r.left;
         drag.dy = drag.y0 - r.top;
         const g = drag.el.cloneNode(true);
         g.classList.add('dragging-ghost');
         g.classList.remove('sel', 'armed');
+        g.style.rotate = 'none';
         g.style.width = `${r.width}px`;
         document.body.appendChild(g);
         drag.ghost = g;

@@ -209,6 +209,7 @@
 .card {
   --paper: var(--cat-cream);
   --edge: var(--cat-brown);
+  --pin: var(--cat-rust);
   position: relative;
   flex: none;
   padding: calc(var(--u) * 6) calc(var(--u) * 4) calc(var(--u) * 3);
@@ -255,7 +256,11 @@
   to { transform: none; }
 }
 
-/* Chincheta pixel */
+/* Chincheta pixel: el color varía por nota (pin-0…pin-3, fijado en JS por id) */
+.card.pin-0 { --pin: var(--sem-bad); }
+.card.pin-1 { --pin: var(--accent); }
+.card.pin-2 { --pin: var(--sem-ok); }
+.card.pin-3 { --pin: var(--sem-alt); }
 .card::before {
   content: "";
   position: absolute;
@@ -264,22 +269,30 @@
   margin-left: calc(var(--u) * -2);
   width: calc(var(--u) * 4);
   height: calc(var(--u) * 4);
-  background: var(--cat-rust);
+  background: var(--pin);
   box-shadow:
     0 calc(var(--u) * -1) 0 0 var(--cat-brown),
     0 var(--u) 0 0 var(--cat-brown),
     calc(var(--u) * -1) 0 0 0 var(--cat-brown),
     var(--u) 0 0 0 var(--cat-brown),
     calc(var(--u) * 2) calc(var(--u) * 2) 0 0 var(--cat-brown),
-    inset var(--u) var(--u) 0 0 var(--cat-orange);
+    inset var(--u) var(--u) 0 0 var(--cat-cream);
 }
-.col.pinned .card::before { background: var(--sem-alt); box-shadow:
-    0 calc(var(--u) * -1) 0 0 var(--cat-brown),
-    0 var(--u) 0 0 var(--cat-brown),
-    calc(var(--u) * -1) 0 0 0 var(--cat-brown),
-    var(--u) 0 0 0 var(--cat-brown),
-    calc(var(--u) * 2) calc(var(--u) * 2) 0 0 var(--cat-brown),
-    inset var(--u) var(--u) 0 0 var(--cat-cream); }
+
+/* Información fija: tira de washi tape en la esquina (textura 4x4 de franjas duras) */
+.col.pinned .card:not(.editing)::after {
+  content: "";
+  position: absolute;
+  top: calc(var(--u) * -2);
+  left: calc(var(--u) * -2);
+  width: calc(var(--u) * 12);
+  height: calc(var(--u) * 4);
+  background-color: transparent;
+  background-image: var(--tape);
+  background-size: calc(var(--u) * 4) calc(var(--u) * 4);
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
 
 .card-text { min-height: 1.05em; }
 
