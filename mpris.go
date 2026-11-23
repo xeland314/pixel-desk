@@ -2,18 +2,32 @@ package main
 
 // Tocadiscos ↔ reproductor del sistema por MPRIS (D-Bus), usando dbus-send:
 // sin dependencias nuevas ni playerctl. Solo se consulta cuando la página lo
-// pide (cuarto 1 visible y tocadiscos seleccionado); no hay nada en segundo plano.
+// pide (cuarto 1 visible; cada 5 s, o 2 s con el tocadiscos seleccionado).
 //
-//   GET  /api/music            → {"player","status","title","artist"} (player "" si no hay)
+//   GET  /api/music            → {"player","status","title","artist","art"} (player "" si no hay;
+//                                "art" es un identificador de la carátula, "" si no hay)
+//   GET  /api/music/art        → PNG 24×24 de la carátula (vecino más cercano); 404 si no hay
 //   POST /api/music?cmd=playpause|next|previous
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"fmt"
+	"hash/fnv"
+	"image"
+	"image/color"
+	_ "image/gif"
+	_ "image/jpeg"
+	"image/png"
+	"io"
 	"net/http"
+	"net/url"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -77,13 +91,144 @@ func mprisField(out, key string) string {
 	return ""
 }
 
+// ── Carátula ────────────────────────────────────────────────────────────────
+// La URL sale siempre de los metadatos del reproductor, nunca de la petición.
+
+const (
+	artSize   = 24
+	artMaxLen = 5 << 20
+)
+
+var (
+	artMu    sync.Mutex
+	artCache = map[string][]byte{} // URL → PNG 24×24
+)
+
+func artID(u string) string {
+	if u == "" {
+		return ""
+	}
+	h := fnv.New64a()
+	h.Write([]byte(u))
+	return fmt.Sprintf("%x", h.Sum64())
+}
+
+// artFetch lee los bytes de una URL file:// o http(s)://.
+func artFetch(raw string) ([]byte, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	switch u.Scheme {
+	case "file":
+		f, err := os.Open(u.Path)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		return io.ReadAll(io.LimitReader(f, artMaxLen))
+	case "http", "https":
+		cl := &http.Client{Timeout: 5 * time.Second}
+		resp, err := cl.Get(raw)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("art: http %d", resp.StatusCode)
+		}
+		b, err := io.ReadAll(io.LimitReader(resp.Body, artMaxLen+1))
+		if err == nil && len(b) > artMaxLen {
+			err = fmt.Errorf("art: más de 5 MB")
+		}
+		return b, err
+	}
+	return nil, fmt.Errorf("art: esquema no soportado %q", u.Scheme)
+}
+
+// artPNG reduce la imagen a 24×24 muestreando el centro de cada celda.
+func artPNG(data []byte) ([]byte, error) {
+	src, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	b := src.Bounds()
+	if b.Dx() == 0 || b.Dy() == 0 {
+		return nil, fmt.Errorf("art: imagen vacía")
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, artSize, artSize))
+	for y := 0; y < artSize; y++ {
+		for x := 0; x < artSize; x++ {
+			sx := b.Min.X + (2*x+1)*b.Dx()/(2*artSize)
+			sy := b.Min.Y + (2*y+1)*b.Dy()/(2*artSize)
+			dst.Set(x, y, color.RGBAModel.Convert(src.At(sx, sy)))
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, dst); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func artFor(raw string) ([]byte, error) {
+	artMu.Lock()
+	if b, ok := artCache[raw]; ok {
+		artMu.Unlock()
+		return b, nil
+	}
+	artMu.Unlock()
+	data, err := artFetch(raw)
+	if err != nil {
+		return nil, err
+	}
+	out, err := artPNG(data)
+	if err != nil {
+		return nil, err
+	}
+	artMu.Lock()
+	if len(artCache) >= 32 { // pocas carátulas: se vacía si crece
+		artCache = map[string][]byte{}
+	}
+	artCache[raw] = out
+	artMu.Unlock()
+	return out, nil
+}
+
+func mprisArtURL(player string) string {
+	md, err := mprisGet(player, "Metadata")
+	if err != nil {
+		return ""
+	}
+	return mprisField(md, "mpris:artUrl")
+}
+
 func init() {
 	extraRoutes = append(extraRoutes, func(mux *http.ServeMux, authed func(http.HandlerFunc) http.HandlerFunc) {
+		mux.HandleFunc("/api/music/art", authed(func(w http.ResponseWriter, r *http.Request) {
+			player := mprisPlayer()
+			raw := ""
+			if player != "" {
+				raw = mprisArtURL(player)
+			}
+			if raw == "" {
+				http.Error(w, "sin carátula", http.StatusNotFound)
+				return
+			}
+			b, err := artFor(raw)
+			if err != nil {
+				http.Error(w, "carátula: "+err.Error(), http.StatusBadGateway)
+				return
+			}
+			w.Header().Set("Content-Type", "image/png")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Write(b)
+		}))
 		mux.HandleFunc("/api/music", authed(func(w http.ResponseWriter, r *http.Request) {
 			player := mprisPlayer()
 			switch r.Method {
 			case http.MethodGet:
-				res := map[string]string{"player": "", "status": "", "title": "", "artist": ""}
+				res := map[string]string{"player": "", "status": "", "title": "", "artist": "", "art": ""}
 				if player != "" {
 					res["player"] = strings.TrimPrefix(player, mprisPrefix)
 					if st, err := mprisGet(player, "PlaybackStatus"); err == nil {
@@ -94,6 +239,7 @@ func init() {
 					if md, err := mprisGet(player, "Metadata"); err == nil {
 						res["title"] = mprisField(md, "xesam:title")
 						res["artist"] = mprisField(md, "xesam:artist")
+						res["art"] = artID(mprisField(md, "mpris:artUrl"))
 					}
 				}
 				sendJSON(w, res)
