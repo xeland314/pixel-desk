@@ -29,7 +29,8 @@ sistema, un calendario y un rack de servidores.
 ### Una habitación que lanza apps
 Pasa el ratón (o usa `← →`) y el objeto salta con su etiqueta. Clic o `Enter`
 lo abre. El monitor CRT marca la hora, el cielo de la ventana sigue el día y
-los cajones se deslizan hacia fuera.
+el clima real (lluvia, niebla, tormenta, nublado, nieve y rayos de sol; Open-Meteo,
+sin clave, ubicación en `weather.json`) y los cajones se deslizan hacia fuera.
 
 ### Un gato de verdad (bueno, de cajas)
 La mascota de la marca, en 3D con la paleta del sprite original, todo a 8 pasos
@@ -315,6 +316,7 @@ Convierte las apps instaladas, los tipos de archivo y los dispositivos
 | `~/.local/share/pixel-desk/snippets.json` | comandos de la bóveda (se edita a mano) |
 | `~/.local/share/pixel-desk/bitacora.jsonl` | bitácora (solo añadir) y `reportes/` con los Markdown |
 | `~/.config/pixel-desk/rack.json` | servidores del rack (lo escribes tú) |
+| `~/.config/pixel-desk/weather.json` | coordenadas del clima de la ventana (`latitude`, `longitude`; por defecto Quito) |
 | `~/.config/pixel-desk/calendar.json` | suscripciones ICS |
 | `~/.config/pixel-desk/monitor.json` | pantallas del monitor y servidores remotos |
 
@@ -331,7 +333,7 @@ sysinfo.go          monitor (/proc, /sys)    rack.go       comprobaciones del ra
 netdata.go          monitor de otras máquinas vía Netdata
 snippets.go         bóveda de comandos       bitacora.go   bitácora y exportación
 mpris.go            tocadiscos ↔ reproductor por D-Bus
-config/             apps.json, monitor.json, rack.json y calendar.json de ejemplo
+config/             apps.json, monitor.json, rack.json, calendar.json y weather.json de ejemplo
 web/desk.js         la escena (habitación, objetos, selección, entrada)
 web/cat.js          el gato: poses y rutinas (siesta, estiramiento, panza)
 web/rooms.js        gestor de cuartos        web/rooms/    tablero, monitor, calendario, rack
