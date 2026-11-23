@@ -27,7 +27,7 @@ export function createLighting({ scene, world, box, ambient, sun, light, tickers
 
   // ── Flexo: base, brazo articulado y pantalla, todo de cajas ───────────────
   const lamp = new THREE.Group();
-  lamp.position.set(-118, 0, 24);
+  lamp.position.set(-124, 0, 24);   // en la esquina: el cono no pisa el CRT
   world.add(lamp);
   box(lamp, 12, 2, 10, '#5a5a6a', 0, 0, 0);               // base
   box(lamp, 2, 22, 2, '#8a8a9a', -3, 2, 0);               // brazo inferior
@@ -47,11 +47,11 @@ export function createLighting({ scene, world, box, ambient, sun, light, tickers
     lamp.add(p);
     fx.push(p);
   };
-  for (let i = 0; i < 4; i++) plane(10 + i * 4, 7.5, 7 + i * 3, 26.25 - i * 7.5, 0.07);
-  for (let i = 0; i < 3; i++) plane(30 - i * 9, 0.4, 20 - i * 6, 0.3 + i * 0.1, 0.1);
+  for (let i = 0; i < 4; i++) plane(8 + i * 2, 7.5, 7 + i * 3, 26.25 - i * 7.5, 0.07);
+  for (let i = 0; i < 3; i++) plane(18 - i * 5, 0.4, 20 - i * 6, 0.3 + i * 0.1, 0.1);
 
   const lampLight = new THREE.PointLight('#ffb55a', 0, 150, 1.4);
-  lampLight.position.set(-114, 26, 30);
+  lampLight.position.set(-120, 26, 30);
   const crtLight = new THREE.PointLight('#4dff7a', 0, 90, 1.6);
   crtLight.position.set(-92, 18, 24);
   const ledLight = new THREE.PointLight('#5cff6a', 0, 26, 1.6);

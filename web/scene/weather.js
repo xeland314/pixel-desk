@@ -64,9 +64,8 @@ export function drawWeather(c, w, h, cat, step, col, flash) {
     c.fillRect(8, 12, 1, 4); c.fillRect(9, 16, 1, 2);
     c.fillRect(40, 20, 1, 5); c.fillRect(41, 25, 1, 2);
     if (cat === 'storm' && flash) {
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        if (y >= TOP && ((x + y) & 1) === 0) c.fillRect(x, y, 1, 1);
-      }
+      // destello: trama dispersa solo en el cielo (no tapa toda la ventana)
+      for (let y = TOP; y < 28; y += 2) for (let x = (y >> 1) & 3; x < w; x += 4) c.fillRect(x, y, 1, 1);
       // rayo en zigzag
       c.fillStyle = col.bolt;
       for (const [x, y, ww, hh] of [[30, 7, 2, 4], [28, 11, 2, 4], [30, 15, 2, 4], [27, 19, 2, 4]]) c.fillRect(x, y, ww, hh);
