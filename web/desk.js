@@ -12,6 +12,8 @@ import calendar from './rooms/calendar.js';
 import rack from './rooms/rack.js';
 import { createPanels } from './panels.js';
 import { buildCat } from './cat.js';
+import { createLighting, LAYER_FX } from './scene/lighting.js';
+import { createPostFx } from './scene/postfx.js';
 import snippetsPanel from './panels/snippets.js';
 import logPanel from './panels/log.js';
 
@@ -127,6 +129,7 @@ const MOOD = THEME === 'light'
 
 ambient.intensity = Math.PI * MOOD.ambient;
 sun.intensity = Math.PI * MOOD.sun;
+camera.layers.enable(LAYER_FX);   // planos de luz translúcidos (fuera de la máscara de contorno)
 
 // Fuente 3×5 para lo que se escribe dentro de la escena.
 const GLYPH = {
@@ -159,6 +162,7 @@ function gridTexture(fill, line) {
   wallTex.repeat.set(480 / 8, 240 / 8);
   const wall = new THREE.Mesh(new THREE.PlaneGeometry(480, 240), new THREE.MeshBasicMaterial({ map: wallTex }));
   wall.position.set(0, 58, -46);
+  wall.userData.backdrop = true;
   world.add(wall);
 
   const floorTex = gridTexture(C.panel2, C.line);
@@ -166,6 +170,7 @@ function gridTexture(fill, line) {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(480, 240), new THREE.MeshBasicMaterial({ map: floorTex }));
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(0, -62, 74);
+  floor.userData.backdrop = true;
   world.add(floor);
 
   // Zócalo naranja: la línea de acento de la marca.
@@ -375,6 +380,12 @@ item('browser', 30, 40, -44, (g) => {
   });
 });
 
+// Luz según la hora (día/atardecer/noche) y flexo; ver scene/lighting.js.
+createLighting({ scene, world, box, ambient, sun, light: THEME === 'light', tickers });
+
+// Post-proceso: tramado Bayer en degradados y contorno de 1 px al seleccionado.
+const post = createPostFx({ renderer, scene, camera, outlineColor: C.orange });
+
 // ── Selección ───────────────────────────────────────────────────────────────
 const labelEl = document.getElementById('label');
 const titleEl = labelEl.querySelector('.label-title');
@@ -400,6 +411,7 @@ function setSelected(it) {
     prev.group.traverse((o) => { if (o.material && o.material.emissive) o.material.emissive.copy(on ? glow : black); });
   }
   selected = it;
+  post.setTarget(it ? it.group : null);
   selStep = step;
   labelEl.className = '';
   dirty = true;
@@ -522,6 +534,7 @@ function resize() {
   const w = Math.max(1, Math.ceil(innerWidth / PX));
   const h = Math.max(1, Math.ceil(innerHeight / PX));
   renderer.setSize(w, h, false);
+  post.setSize(w, h);
   canvas.style.width = `${w * PX}px`;
   canvas.style.height = `${h * PX}px`;
   camera.left = -w / 2; camera.right = w / 2; camera.top = h / 2; camera.bottom = -h / 2;
@@ -625,7 +638,7 @@ function frame(ts) {
   }
   if (dirty && rooms.deskVisible()) {
     dirty = false;
-    renderer.render(scene, camera);
+    post.render();
     updateOverlay();
   }
   requestAnimationFrame(frame);
