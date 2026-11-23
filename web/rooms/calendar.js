@@ -117,17 +117,25 @@ function drawCat(cv, blink) {
 }
 
 function drawMoon(cv, p) {
-  const N = 13, px = 4;
-  cv.width = cv.height = N * px;
+  const N = 13, H = 1, M = N + 2 * H, px = 4;   // H: celdas de halo alrededor del disco
+  cv.width = cv.height = M * px;
   const g = cv.getContext('2d');
   const lit = cssVar('--cat-cream', '#f9e6c6');
   const dark = cssVar('--cat-charcoal', '#49433e');
   const edge = cssVar('--cat-brown', '#483025');
+  const halo = cssVar('--muted', '#8a9a7b');
   const k = Math.cos(2 * Math.PI * p);
   const r = N / 2;
-  for (let y = 0; y < N; y++) {
-    for (let x = 0; x < N; x++) {
-      const nx = (x + 0.5 - r) / r, ny = (y + 0.5 - r) / r;
+  for (let y = 0; y < M; y++) {
+    for (let x = 0; x < M; x++) {
+      const ox = x - H + 0.5 - r, oy = y - H + 0.5 - r;   // desde el centro del disco, en celdas
+      const dc = Math.hypot(ox, oy);
+      if (dc > r && dc < r + 1) {                         // aro duro de una celda, sin degradado
+        g.fillStyle = halo;
+        g.fillRect(x * px, y * px, px, px);
+        continue;
+      }
+      const nx = ox / r, ny = oy / r;
       const d2 = nx * nx + ny * ny;
       if (d2 > 1) continue;
       const w = Math.sqrt(1 - ny * ny);
@@ -136,6 +144,31 @@ function drawMoon(cv, p) {
       g.fillRect(x * px, y * px, px, px);
     }
   }
+}
+
+// Aro rojo de "hoy": píxeles de 1 u (13x8), trazo algo torcido como a rotulador
+const RING = [
+  '...########..',
+  '..#.......#..',
+  '.#.........#.',
+  '#...........#',
+  '#...........#',
+  '#...........#',
+  '.#.........#.',
+  '..#########..',
+];
+function todayRing() {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', 'ring');
+  svg.setAttribute('viewBox', `0 0 ${RING[0].length} ${RING.length}`);
+  svg.setAttribute('aria-hidden', 'true');
+  const d = [];
+  RING.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === '#') d.push(`M${x} ${y}h1v1h-1z`); }));
+  const path = document.createElementNS(NS, 'path');
+  path.setAttribute('d', d.join(''));
+  svg.appendChild(path);
+  return svg;
 }
 
 const uid = () => `e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -272,6 +305,7 @@ export default {
           if (ds === today) cell.classList.add('today');
           if (ds === sel) cell.classList.add('sel');
           const num = el('div', 'num', d.getDate());
+          if (ds === today) num.appendChild(todayRing());
           const top = el('div', 'cell-top');
           top.appendChild(num);
           if (ds === today) top.appendChild(el('i', 'blink'));
