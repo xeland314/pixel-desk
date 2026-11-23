@@ -272,7 +272,9 @@ item('launcher', 2, 0, 20, (g) => {
   return { tick: buildCat(g, C) };
 });
 
-// Música: tocadiscos; el disco gira a pasos.
+// Música: tocadiscos; el disco gira a pasos, el brazo baja sobre el disco y
+// suben notas mientras suena; la carátula se apoya detrás.
+const turntable = { setArt: () => {} };
 item('music', 46, 0, 0, (g) => {
   box(g, 42, 8, 34, C.charcoal, 0, 0, 0);
   box(g, 42, 2, 34, C.gray, 0, 8, 0);
@@ -286,12 +288,78 @@ item('music', 46, 0, 0, (g) => {
   disc.add(lab);
   box(disc, 2, 0.6, 7, C.cream, 0, 2.1, 8);           // brillo: deja ver el giro
   g.add(disc);
-  const arm = box(g, 2, 2, 20, C.sage, 15, 11, -2);
-  arm.rotation.y = 0.35;
+  // Brazo: pivota sobre su base; reposo fuera del disco, puesto sobre el surco.
+  const arm = new THREE.Group();
+  arm.position.set(16, 11, -12);
+  box(arm, 2, 2, 20, C.sage, 0, 0, 0).position.z = 10;
+  box(arm, 3, 1, 4, C.cream, 0, -0.6, 0).position.z = 21;   // cabezal
+  g.add(arm);
   box(g, 4, 5, 4, C.sand, 16, 10, -12);
   box(g, 2, 2, 1, C.ok, -16, 3, 17.2);
-  // El disco gira mientras suena (o si no se sabe: aún no se ha consultado).
-  return { tick: (step) => { if (!music || music.status === 'Playing') disc.rotation.y = -(step % 16) * (Math.PI / 8); } };
+  const ARM = [0.35, 0.05, -0.25, -0.5];             // pasos de reposo a puesto
+  let armK = 0;
+  arm.rotation.y = ARM[0];
+
+  // Notas: sprites 1 bit (♪ ♫) que suben unos píxeles y desaparecen.
+  const NOTE = [
+    ['00110', '00101', '00100', '00100', '11100', '11100', '00000'],
+    ['01111', '01111', '01001', '01001', '11011', '11011', '00000'],
+  ];
+  const noteTex = NOTE.map((rows, i) => pixelTexture(5, 7, (c) => {
+    c.fillStyle = i ? C.orange : C.cream;
+    rows.forEach((r, y) => [...r].forEach((v, x) => { if (v === '1') c.fillRect(x, y, 1, 1); }));
+  }).t);
+  const notes = [0, 1, 2].map(() => {
+    const m = screen(g, 5, 7, noteTex[0], 0, 0, 18);
+    m.material.transparent = true;
+    m.visible = false;
+    return { m, age: -1, x: 0 };
+  });
+  let nextNote = 0;
+
+  // Carátula 24×24 apoyada contra la parte trasera del tocadiscos.
+  const sleeve = new THREE.Group();
+  sleeve.position.set(-6, 0, -21);
+  sleeve.rotation.x = 0.12;
+  box(sleeve, 26, 26, 1.2, C.cream, 0, 0, 0);
+  const art = pixelTexture(24, 24, () => {});
+  screen(sleeve, 24, 24, art.t, 0, 13, 0.62);
+  sleeve.visible = false;
+  g.add(sleeve);
+  turntable.setArt = (img) => {
+    const c = art.t.image.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    c.clearRect(0, 0, 24, 24);
+    c.drawImage(img, 0, 0, 24, 24);
+    art.t.needsUpdate = true;
+  };
+
+  return {
+    tick: (step) => {
+      const playing = !!music && music.status === 'Playing';
+      // El disco gira mientras suena (o si no se sabe: aún no se ha consultado).
+      if (!music || playing) disc.rotation.y = -(step % 16) * (Math.PI / 8);
+      armK += playing ? (armK < 3 ? 1 : 0) : (armK > 0 ? -1 : 0);
+      arm.rotation.y = ARM[armK];
+      sleeve.visible = !!(music && music.art);
+      if (playing && armK === 3 && step >= nextNote) {
+        const n = notes.find((q) => q.age < 0);
+        if (n) {
+          n.age = 0;
+          n.x = 8 + Math.floor(Math.random() * 14);   // a la derecha de la carátula
+          n.m.material.map = noteTex[Math.floor(Math.random() * 2)];
+          n.m.material.needsUpdate = true;
+        }
+        nextNote = step + 8 + Math.floor(Math.random() * 9);
+      }
+      for (const n of notes) {
+        if (n.age < 0) { n.m.visible = false; continue; }
+        n.m.visible = n.age < 10 && (n.age < 7 || n.age % 2 === 0);  // parpadea al irse
+        n.m.position.set(n.x + (n.age % 4 < 2 ? 0 : 1), 16 + n.age * 2, 18);
+        if (++n.age > 10) n.age = -1;
+      }
+    },
+  };
 });
 
 // Slides: caballete con una diapositiva (lanza slides.c).
@@ -593,9 +661,25 @@ function resize() {
 addEventListener('resize', resize);
 
 // ── Tocadiscos ↔ reproductor (MPRIS, ver mpris.go) ──────────────────────────
-// Solo se consulta con el cuarto 1 visible, sin modal y con el tocadiscos
-// seleccionado: cada 2 s (16 pasos).
-let music = null;        // { player, status, title, artist }
+// Solo se consulta con el cuarto 1 visible: cada 5 s (40 pasos), o cada 2 s
+// (16 pasos) con el tocadiscos seleccionado.
+let music = null;        // { player, status, title, artist, art }
+let artId = '';
+async function loadArt() {
+  const id = artId;
+  try {
+    const r = await fetch('/api/music/art', { headers: { 'X-Desk-Token': TOKEN } });
+    if (r.ok && id === artId) { turntable.setArt(await createImageBitmap(await r.blob())); dirty = true; }
+  } catch (err) {
+    console.warn('music art', err);
+  }
+}
+function applyMusic() {
+  const cat = items.find((i) => i.id === 'launcher');
+  if (cat && cat.tick && cat.tick.setMusic) cat.tick.setMusic(!!music && music.status === 'Playing');
+  const id = (music && music.art) || '';
+  if (id !== artId) { artId = id; if (id) loadArt(); }
+}
 let musicAt = -99;
 let musicBusy = false;
 async function pollMusic() {
@@ -603,7 +687,7 @@ async function pollMusic() {
   musicBusy = true;
   try {
     const r = await fetch('/api/music', { headers: { 'X-Desk-Token': TOKEN } });
-    if (r.ok) { music = await r.json(); if (!music.player) music = null; dirty = true; }
+    if (r.ok) { music = await r.json(); if (!music.player) music = null; applyMusic(); dirty = true; }
   } catch (err) {
     console.warn('music', err);
   } finally {
@@ -619,7 +703,7 @@ async function musicCmd(cmd) {
   setTimeout(pollMusic, 300);
 }
 function musicStep(s) {
-  if (rooms.onDesk() && !panels.isOpen() && selected && selected.id === 'music' && s - musicAt >= 16) {
+  if (rooms.onDesk() && s - musicAt >= (selected && selected.id === 'music' ? 16 : 40)) {
     musicAt = s;
     pollMusic();
   }
