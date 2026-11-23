@@ -213,6 +213,8 @@ item('files', -84, 56, -34, (g) => {
 });
 
 // Terminal: monitor CRT con reloj.
+let termRedraw = null, mugSetHot = () => {};
+let rackAlert = '';      // '' | 'warn' | 'bad' (resumen del rack, ver rack_summary.go)
 item('terminal', -92, 0, -4, (g) => {
   box(g, 24, 4, 22, C.gray, 0, 0, 0);
   box(g, 42, 32, 30, C.charcoal, 0, 4, 0);
@@ -224,6 +226,11 @@ item('terminal', -92, 0, -4, (g) => {
     c.fillStyle = C.sage; c.fillRect(7, 3, 12, 1); c.fillRect(7, 5, 7, 1);
     text35(c, `${pad(now.getHours())}:${pad(now.getMinutes())}`, 6, 9, C.ok);
     if (now.getSeconds() % 2 === 0) text35(c, '_', 25, 13, C.orange);
+    // Alerta del rack: "!" parpadeante a 1 Hz (rojo si hay caídos, naranja si solo avisos).
+    if (rackAlert && now.getSeconds() % 2 === 0) {
+      c.fillStyle = rackAlert === 'bad' ? C.bad : C.orange;
+      c.fillRect(26, 1, 2, 3); c.fillRect(26, 5, 2, 1);
+    }
     c.fillStyle = C.screen2; c.fillRect(0, 16, w, 1);
     text35(c, '>', 2, 16, C.alt);
   });
@@ -234,7 +241,32 @@ item('terminal', -92, 0, -4, (g) => {
     if (now.getSeconds() !== lastSec) { lastSec = now.getSeconds(); term.redraw(); return true; }
     return false;
   });
+  termRedraw = term.redraw;
 });
+
+// Taza de café (decorativa, no es lanzador): vapor si la CPU anda caliente.
+{
+  const mug = new THREE.Group();
+  mug.position.set(84, 0, 26);
+  box(mug, 7, 8, 7, C.cream, 0, 0, 0);
+  box(mug, 7.2, 2, 7.2, C.rust, 0, 3, 0);              // franja
+  box(mug, 5, 0.4, 5, C.brown, 0, 8, 0);               // café
+  box(mug, 2, 5, 1.5, C.cream, 4.5, 1.5, 0);           // asa
+  const wisps = [];
+  for (let i = 0; i < 3; i++) wisps.push(box(mug, 1.6, 1.6, 1.6, C.cream, 0, 0, 0));
+  const FR = [[[-1.5, 10], [1, 13], [-1, 16]], [[1, 11], [-1.5, 14], [1, 17]], [[0, 10.5], [1.5, 13.5], [-0.5, 16.5]]];
+  const setFrame = (f) => wisps.forEach((w, i) => { w.visible = f >= 0; if (f >= 0) w.position.set(FR[f][i][0], FR[f][i][1] + 0.8, 0.5); });
+  setFrame(-1);
+  world.add(mug);
+  let hot = false, cur = -2;
+  tickers.push((step) => {
+    const f = hot ? ((step >> 1) % 3) : -1;
+    if (f === cur) return false;
+    cur = f; setFrame(f);
+    return true;
+  });
+  mugSetHot = (v) => { hot = v; };
+}
 
 // Código: pila de libros con los colores del resaltado de sintaxis.
 item('code', -42, 0, 4, (g) => {
@@ -737,6 +769,31 @@ const panels = createPanels({
 
 // ── HUD ─────────────────────────────────────────────────────────────────────
 const dateEl = document.getElementById('date');
+// ── Alerta del rack en el CRT y vapor de la taza ────────────────────────────
+// Con el cuarto 1 visible: rack cada 30 s, CPU/temperatura cada 10 s.
+let deskPollAt = -999, sysPollAt = -999;
+async function getJSON(url) {
+  try {
+    const r = await fetch(url, { headers: { 'X-Desk-Token': TOKEN } });
+    return r.ok ? await r.json() : null;
+  } catch (err) { console.warn(url, err); return null; }
+}
+async function pollRack() {
+  const j = await getJSON('/api/rack/summary');
+  if (!j) return;
+  const a = j.bad > 0 ? 'bad' : j.warn > 0 ? 'warn' : '';
+  if (a !== rackAlert) { rackAlert = a; if (termRedraw) termRedraw(); dirty = true; }
+}
+async function pollSys() {
+  const j = await getJSON('/api/sys');
+  if (!j) return;
+  mugSetHot(j.temp != null ? j.temp >= 70 : j.cpu >= 70);
+}
+function deskPollStep(s) {
+  if (!rooms.onDesk()) return;
+  if (s - deskPollAt >= 30 * FPS) { deskPollAt = s; pollRack(); }
+  if (s - sysPollAt >= 10 * FPS) { sysPollAt = s; pollSys(); }
+}
 const DAYS = ['DOM', 'LUN', 'MAR', 'MIE', 'JUE', 'VIE', 'SAB'];
 const MONTHS = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
 function updateDate(now) {
@@ -762,6 +819,7 @@ function frame(ts) {
     updateDate(now);
     rooms.step(step, now);
     musicStep(step);
+    deskPollStep(step);
   }
   if (dirty && rooms.deskVisible()) {
     dirty = false;
