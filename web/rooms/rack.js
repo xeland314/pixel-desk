@@ -56,6 +56,30 @@ function paintBars(box, hist, n) {
   }
 }
 
+/**
+ * Cable de parche en rejilla: una curva parabólica (catenaria de pobre) de
+ * (x0, y1) a (x0, y2) que se abomba S celdas a la derecha. Cada fila es un
+ * tramo horizontal entre la columna de esa fila y la anterior, así la curva
+ * sale escalonada y sin antialias. U = tamaño de celda en px.
+ */
+function drawCable(ctx, x0, y1, y2, S, U) {
+  const n = y2 - y1;
+  if (n <= 0) return;
+  const off = (y) => {
+    const t = (y - y1) / n;
+    return Math.round(S * 4 * t * (1 - t));
+  };
+  for (let y = y1; y <= y2; y++) {
+    const a = x0 + off(y);
+    const b = y === y1 ? a : x0 + off(y - 1);
+    const lo = Math.min(a, b);
+    const hi = Math.max(a, b);
+    ctx.fillRect(lo * U, y * U, (hi - lo + 1) * U, U);
+  }
+  // Clavijas: dos celdas de ancho y tres de alto en cada extremo.
+  for (const y of [y1, y2]) ctx.fillRect(x0 * U, (y - 1) * U, 2 * U, 3 * U);
+}
+
 function makeBars(n) {
   const box = el('div', 'rk-hist');
   for (let i = 0; i < n; i++) box.appendChild(el('span', 'hb lv-none'));
@@ -130,6 +154,7 @@ export default {
     function build() {
       units = new Map();
       cabs = [];
+      cableObs.disconnect();
       racksEl.replaceChildren();
       if (!cfg || !cfg.racks.length) {
         racksEl.appendChild(el('div', 'rk-empty', 'SIN RACKS EN LA CONFIGURACIÓN'));
@@ -140,6 +165,9 @@ export default {
         const head = el('div', 'rk-cab-head');
         head.append(el('span', 'rk-cab-title', rack.title), el('span', 'rk-cab-count', `${rack.nodes.length}U`));
         const body = el('div', 'rk-cab-body');
+        // Dentro del contenido desplazable: los cables suben y bajan con las unidades.
+        const cables = el('canvas', 'rk-cables');
+        body.appendChild(cables);
         const ids = [];
         for (const node of rack.nodes) {
           const u2 = node.checks.length > 4;
@@ -178,9 +206,10 @@ export default {
         moreUp.hidden = moreDown.hidden = true;
         cab.append(head, body, moreUp, moreDown);
         racksEl.appendChild(cab);
-        const c = { el: cab, body, rack, ids, empty, blanks, moreUp, moreDown };
+        const c = { el: cab, body, rack, ids, empty, blanks, moreUp, moreDown, cables };
         body.addEventListener('scroll', () => paintMore(c), { passive: true });
         cabs.push(c);
+        cableObs.observe(body);
       }
       rackIdx = Math.min(rackIdx, cabs.length - 1);
       applyFilter();
@@ -206,6 +235,35 @@ export default {
     const paintAllMore = () => cabs.forEach(paintMore);
     new ResizeObserver(paintAllMore).observe(racksEl);
 
+    /** Repinta los cables de un armario (solo al construir, filtrar o cambiar de tamaño). */
+    function drawCables(c) {
+      const cv = c.cables;
+      const W = c.body.clientWidth;
+      const H = c.body.scrollHeight;
+      if (cv.width !== W) cv.width = W;
+      if (cv.height !== H) cv.height = H;
+      cv.style.width = `${W}px`;
+      cv.style.height = `${H}px`;
+      const ctx = cv.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, W, H);
+      const cs = getComputedStyle(c.body);
+      const U = parseFloat(cs.getPropertyValue('--u')) || 3;
+      const colors = ['--accent', '--sem-alt', '--sem-ok'].map((v) => cs.getPropertyValue(v).trim());
+      const vis = c.ids.map((id) => units.get(id).el).filter((e) => !e.hidden);
+      // Puerto de salida abajo de la unidad A, de entrada arriba de la B.
+      for (let i = 0; i + 1 < vis.length; i++) {
+        const a = vis[i];
+        const b = vis[i + 1];
+        const x0 = Math.round((a.offsetLeft + a.offsetWidth) / U);
+        const y1 = Math.round((a.offsetTop + a.offsetHeight - 6 * U) / U);
+        const y2 = Math.round((b.offsetTop + 6 * U) / U);
+        ctx.fillStyle = colors[i % colors.length];
+        drawCable(ctx, x0, y1, y2, 4, U);
+      }
+    }
+    const cableObs = new ResizeObserver(() => cabs.forEach(drawCables));
+
     const levelOf = (id) => (status && status.nodes[id] ? lv(status.nodes[id].level) : 'none');
     const isProblem = (id) => RANK[levelOf(id)] >= RANK.warn;
     const visibleIds = (ci) => cabs[ci].ids.filter((id) => !filter || isProblem(id));
@@ -218,6 +276,7 @@ export default {
         cab.blanks.forEach((b) => { b.hidden = filter; });
       });
       paintAllMore();
+      cabs.forEach(drawCables);
       if (cabs.length) {
         const vis = visibleIds(rackIdx);
         if (!vis.includes(selId)) selId = vis[0] || null;
