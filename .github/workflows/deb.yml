@@ -1,0 +1,49 @@
+# Paquete Debian. Al subir una etiqueta vX.Y.Z se construye en Debian 12
+# (packaging/build-deb.sh --docker) y se adjunta a la Release de esa etiqueta.
+# Lanzado a mano solo deja el .deb como artefacto del workflow.
+name: deb
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  deb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: three.js → web/vendor
+        run: npm ci --no-audit --no-fund
+
+      - name: Construir el .deb (Debian 12)
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            packaging/build-deb.sh --docker --version "${GITHUB_REF_NAME#v}"
+          else
+            packaging/build-deb.sh --docker
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pixel-desk-deb
+          path: dist/*.deb
+
+      - name: Publicar en la Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/*.deb --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/*.deb --title "$GITHUB_REF_NAME" --generate-notes
+          fi

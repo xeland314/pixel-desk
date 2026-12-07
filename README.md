@@ -193,7 +193,19 @@ o `Alt+1-4` clasifican (incidencia, cambio, consulta, nota), `↑` corrige la
 
 ## 📦 Instalar
 
-Una línea, sin root (compila e instala en `~/.local`):
+En Debian 12+ o Ubuntu 24.04+, baja el `.deb` de
+[Releases](https://github.com/xeland314/pixel-desk/releases) e instálalo
+(apt pone las dependencias):
+
+```bash
+sudo apt install ./pixel-desk_*_amd64.deb
+mkdir -p ~/.config/pixel-desk && cp -n /usr/share/doc/pixel-desk/examples/*.json ~/.config/pixel-desk/
+```
+
+Para construirlo tú: `packaging/build-deb.sh --docker` (lo deja en `dist/`;
+compila dentro de Debian 12 para que sirva también en sistemas más viejos).
+
+En cualquier distro, una línea sin root (compila e instala en `~/.local`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/xeland314/pixel-desk/main/install.sh | bash
@@ -368,6 +380,7 @@ Se escriben de forma atómica, y si un archivo aparece corrupto se aparta como
 
 ```
 install.sh          instalador (curl | bash o desde el clon)
+packaging/          build-deb.sh: paquete .deb (lo publica .github/workflows/deb.yml)
 main.go             servidor local + ventana GTK/WebKit + lanzador + portapapeles
 board.go            API del tablero          calendar.go   API del calendario + ICS
 sysinfo.go          monitor (/proc, /sys)    rack.go       comprobaciones del rack

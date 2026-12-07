@@ -17,3 +17,6 @@ __pycache__/
 
 # worktrees y datos locales de Claude Code
 .claude/
+
+# paquetes generados por packaging/build-deb.sh
+dist/
