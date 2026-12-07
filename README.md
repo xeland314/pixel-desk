@@ -194,42 +194,44 @@ o `Alt+1-4` clasifican (incidencia, cambio, consulta, nota), `↑` corrige la
 
 ## 📦 Instalar
 
-En Debian 12+ o Ubuntu 24.04+, baja el `.deb` de
-[Releases](https://github.com/xeland314/pixel-desk/releases) e instálalo
-(apt pone las dependencias):
-
-```bash
-sudo apt install ./pixel-desk_*_amd64.deb
-mkdir -p ~/.config/pixel-desk && cp -n /usr/share/doc/pixel-desk/examples/*.json ~/.config/pixel-desk/
-```
-
-Para construirlo tú: `packaging/build-deb.sh --docker` (lo deja en `dist/`;
-compila dentro de Debian 12 para que sirva también en sistemas más viejos).
-
-En cualquier distro, una línea sin root (compila e instala en `~/.local`):
+Una línea:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/xeland314/pixel-desk/main/install.sh | bash
 ```
 
-O desde un clon: `./install.sh`. Opciones (tras `bash -s --` si usas `curl`):
+En Debian, Ubuntu y derivadas pregunta cómo instalarlo:
+
+1. **Paquete `.deb`** de la última [Release](https://github.com/xeland314/pixel-desk/releases)
+   (por defecto): comprueba su suma sha256 y lo instala con apt, que pone las
+   dependencias. Pide sudo. Sirve para Debian 12+ y Ubuntu 24.04+.
+2. **Compilar** en `~/.local`, sin root: necesita Go ≥ 1.24, gcc, pkg-config,
+   GTK 3 (paquete de desarrollo) y WebKitGTK 4.1; si falta algo, te dice el
+   comando exacto para tu distro.
+
+En otras distros compila directamente. Desde un clon (`./install.sh`) la
+opción por defecto es compilar ese código. Opciones (tras `bash -s --` si usas `curl`):
 
 | Opción | Qué hace |
 |---|---|
-| `--deps` | instala antes las dependencias (apt, dnf, pacman o zypper; pide sudo) |
-| `--autostart` | lo arranca como fondo de escritorio al iniciar sesión |
-| `--uninstall` | quita binario, script y lanzadores; deja tu configuración y tus datos |
-| `--ref RAMA` | descarga otra rama o etiqueta en vez de `main` |
+| `--deb` / `--source` | elige sin preguntar: paquete `.deb` o compilar |
+| `--deps` | al compilar, instala antes las dependencias (apt, dnf, pacman o zypper; pide sudo) |
+| `--autostart` | lo arranca como fondo de escritorio al iniciar sesión (no pisa un autoarranque tuyo) |
+| `--uninstall` | quita lo instalado, paquete o compilado; deja tu configuración y tus datos |
+| `--ref REF` | al compilar, otra rama o etiqueta; con `--deb`, otra Release (`v0.1.0`) |
 
-Necesita Go ≥ 1.24, gcc, pkg-config, GTK 3 (paquete de desarrollo) y
-WebKitGTK 4.1; si falta algo, te dice el comando exacto para tu distro.
-three.js se baja con npm o, sin npm, del registro con su suma sha512
-comprobada. Deja:
+El paquete deja `/usr/bin/pixel-desk` y el resto en `/usr/share/pixel-desk`.
+También se puede bajar a mano de Releases (`sudo apt install ./pixel-desk_*_amd64.deb`)
+o construir con `packaging/build-deb.sh --docker` (lo deja en `dist/`; compila
+dentro de Debian 12 para que sirva también en sistemas más nuevos).
+
+Al compilar, three.js se baja con npm o, sin npm, del registro con su suma
+sha512 comprobada. La instalación compilada deja:
 
 | Ruta | Qué es |
 |---|---|
 | `~/.local/bin/pixel-desk` | el binario (lleva `web/` y la configuración de serie dentro) |
-| `~/.config/pixel-desk/*.json` | configuración de ejemplo para editar (nunca se sobrescribe) |
+| `~/.config/pixel-desk/*.json` | configuración de ejemplo para editar (nunca se sobrescribe; también con el `.deb`) |
 | `~/.local/share/pixel-desk/scripts/` | el script del tocadiscos |
 | `~/.local/share/applications/pixel-desk.desktop` | entrada en el menú |
 
