@@ -20,9 +20,10 @@ package main
 //
 // Soporte ICS: VEVENT con DTSTART/DTEND/SUMMARY/DESCRIPTION, fechas de día
 // completo y con hora, UTC (Z) y TZID (→ hora local; zona desconocida = local),
-// EXDATE y RECURRENCE-ID (se excluyen de la serie), RRULE con FREQ=WEEKLY
-// (con BYDAY), MONTHLY o YEARLY, INTERVAL, COUNT y UNTIL. Un RRULE más
-// complejo (BYMONTHDAY, BYSETPOS, FREQ=DAILY…) se ignora y queda la primera
+// EXDATE y RECURRENCE-ID (se excluyen de la serie, pero cuentan para COUNT como
+// en RFC 5545), RRULE con FREQ=DAILY, WEEKLY (con BYDAY: un solo evento con
+// varios días), MONTHLY o YEARLY, INTERVAL, COUNT y UNTIL. Un RRULE más complejo
+// (BYMONTHDAY, BYSETPOS, BYDAY fuera de WEEKLY…) se ignora y queda la primera
 // aparición. Eventos de varios días: una entrada por día (máx. 31).
 
 import (
@@ -58,6 +59,9 @@ type calEvent struct {
 	Repeat string   `json:"repeat,omitempty"`
 	Every  int      `json:"every,omitempty"`
 	Until  string   `json:"until,omitempty"`
+	Count  int      `json:"count,omitempty"` // nº total de apariciones (las saltadas cuentan)
+	Days   []int    `json:"days,omitempty"`  // semanal: 0=domingo … 6=sábado; vacío = el de Date
+	Dates  []string `json:"dates,omitempty"` // repeat "dates": fechas sueltas además de Date
 	Skip   []string `json:"skip,omitempty"`
 	Feed   string   `json:"feed,omitempty"`
 }
@@ -96,7 +100,7 @@ var (
 	calColors   = map[string]bool{"orange": true, "cyan": true, "green": true, "magic": true, "red": true, "sage": true}
 	calDateRe   = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 	calTimeRe   = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
-	calRepeats  = map[string]bool{"": true, "none": true, "weekly": true, "monthly": true, "yearly": true}
+	calRepeats  = map[string]bool{"": true, "none": true, "daily": true, "weekly": true, "monthly": true, "yearly": true, "dates": true}
 	calFeedMu   sync.Mutex
 	calFeedMemo = map[string]calFeedCache{}
 )
@@ -126,6 +130,40 @@ func clip(s string, n int) string {
 	return s
 }
 
+// calCleanDays deja solo días de la semana válidos (0-6), únicos y ordenados.
+func calCleanDays(in []int) []int {
+	var seen [7]bool
+	for _, d := range in {
+		if d >= 0 && d <= 6 {
+			seen[d] = true
+		}
+	}
+	var out []int
+	for d, ok := range seen {
+		if ok {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// calCleanDates deja solo fechas válidas, únicas y ordenadas (máx. max).
+func calCleanDates(in []string, max int) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, d := range in {
+		if validDate(d) && !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	sort.Strings(out)
+	if len(out) > max {
+		out = out[:max]
+	}
+	return out
+}
+
 // calSanitize descarta eventos inválidos y recorta campos: nunca se guarda basura.
 func calSanitize(in []calEvent) []calEvent {
 	out := make([]calEvent, 0, len(in))
@@ -153,6 +191,23 @@ func calSanitize(in []calEvent) []calEvent {
 		}
 		if e.Every < 0 || e.Every > 99 {
 			e.Every = 0
+		}
+		if e.Count < 0 || e.Count > 999 {
+			e.Count = 0
+		}
+		e.Days = calCleanDays(e.Days)
+		e.Dates = calCleanDates(e.Dates, 366)
+		e.Skip = calCleanDates(e.Skip, 1000)
+		// solo se guardan los campos que aplican al modo de repetición
+		switch e.Repeat {
+		case "", "none":
+			e.Every, e.Count, e.Until, e.Days, e.Dates, e.Skip = 0, 0, "", nil, nil, nil
+		case "dates":
+			e.Every, e.Count, e.Until, e.Days = 0, 0, "", nil
+		case "weekly":
+			e.Dates = nil
+		default:
+			e.Days, e.Dates = nil, nil
 		}
 		out = append(out, e)
 		if len(out) >= 20000 {
@@ -399,15 +454,15 @@ func parseICS(raw string, feed calFeed) []calEvent {
 			d.ID = fmt.Sprintf("%s+%d", first.ID, i)
 			d.Date = e.start.AddDate(0, 0, i).Format("2006-01-02")
 			d.Time, d.End = "", ""
-			d.Repeat, d.Every, d.Until, d.Skip = "", 0, "", nil
+			d.Repeat, d.Every, d.Until, d.Count, d.Days, d.Skip = "", 0, "", 0, nil, nil
 			out = append(out, d)
 		}
 	}
 	return out
 }
 
-// icsSeries traduce un RRULE sencillo a los campos repeat/every/until/skip.
-// Si no se puede representar se devuelve solo la primera aparición.
+// icsSeries traduce un RRULE sencillo a los campos repeat/every/until/count/
+// days/skip. Si no se puede representar se devuelve solo la primera aparición.
 func icsSeries(first calEvent, e icsRaw, skip []string) []calEvent {
 	rule := map[string]string{}
 	for _, kv := range strings.Split(e.rrule, ";") {
@@ -426,6 +481,8 @@ func icsSeries(first calEvent, e icsRaw, skip []string) []calEvent {
 	}
 	var kind string
 	switch rule["FREQ"] {
+	case "DAILY":
+		kind = "daily"
 	case "WEEKLY":
 		kind = "weekly"
 	case "MONTHLY":
@@ -447,62 +504,57 @@ func icsSeries(first calEvent, e icsRaw, skip []string) []calEvent {
 			until = t.Format("2006-01-02")
 		}
 	}
-	start := time.Date(e.start.Year(), e.start.Month(), e.start.Day(), 0, 0, 0, 0, time.Local)
-	mk := func(s time.Time, id string) calEvent {
-		c := first
-		c.ID = id
-		c.Date = s.Format("2006-01-02")
-		c.Repeat, c.Every, c.Until, c.Skip = kind, every, until, skip
-		if every == 1 {
-			c.Every = 0
-		}
-		return c
-	}
 	count := 0
 	if v := rule["COUNT"]; v != "" {
-		count, _ = strconv.Atoi(v)
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 999 {
+			return one
+		}
+		count = n
 	}
-	// COUNT se convierte en una fecha límite (Until).
-	setCount := func(c *calEvent, perSeries int) {
-		if perSeries <= 0 {
-			return
-		}
-		last, _ := time.ParseInLocation("2006-01-02", c.Date, time.Local)
-		switch kind {
-		case "weekly":
-			last = last.AddDate(0, 0, 7*every*(perSeries-1))
-		case "monthly":
-			last = last.AddDate(0, every*(perSeries-1), 0)
-		default:
-			last = last.AddDate(every*(perSeries-1), 0, 0)
-		}
-		if lim := last.Format("2006-01-02"); c.Until == "" || lim < c.Until {
-			c.Until = lim
-		}
-	}
-	if kind == "weekly" && rule["BYDAY"] != "" {
-		wd := map[string]time.Weekday{"SU": 0, "MO": 1, "TU": 2, "WE": 3, "TH": 4, "FR": 5, "SA": 6}
-		var res []calEvent
-		days := strings.Split(rule["BYDAY"], ",")
-		for i, d := range days {
+	start := time.Date(e.start.Year(), e.start.Month(), e.start.Day(), 0, 0, 0, 0, time.Local)
+	var days []int
+	if rule["BYDAY"] != "" {
+		wd := map[string]int{"SU": 0, "MO": 1, "TU": 2, "WE": 3, "TH": 4, "FR": 5, "SA": 6}
+		for _, d := range strings.Split(rule["BYDAY"], ",") {
 			w, ok := wd[strings.TrimLeft(d, "+-0123456789")]
 			if !ok {
 				return one
 			}
-			s := start
-			for s.Weekday() != w {
-				s = s.AddDate(0, 0, 1)
-			}
-			c := mk(s, fmt.Sprintf("%s#%d", first.ID, i))
-			// COUNT total repartido entre los días de la regla (aproximado)
-			setCount(&c, (count+len(days)-1)/len(days))
-			res = append(res, c)
+			days = append(days, w)
 		}
-		return res
+		days = calCleanDays(days)
+		// la serie arranca en el primer día de la regla desde DTSTART; si eso
+		// cruza a la semana siguiente, con INTERVAL > 1 las semanas se
+		// desfasarían: se deja solo la primera aparición.
+		s := start
+		for i := 0; i < 7 && !containsInt(days, int(s.Weekday())); i++ {
+			s = s.AddDate(0, 0, 1)
+			if s.Weekday() == time.Monday && every > 1 {
+				return one
+			}
+		}
+		start = s
+		if len(days) == 1 && days[0] == int(start.Weekday()) {
+			days = nil // equivale al día de la fecha de inicio
+		}
 	}
-	c := mk(start, first.ID)
-	setCount(&c, count)
+	c := first
+	c.Date = start.Format("2006-01-02")
+	c.Repeat, c.Until, c.Count, c.Days, c.Skip = kind, until, count, days, skip
+	if every > 1 {
+		c.Every = every
+	}
 	return []calEvent{c}
+}
+
+func containsInt(s []int, v int) bool {
+	for _, x := range s {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }
 
 func calFeedsConfig() []calFeed {

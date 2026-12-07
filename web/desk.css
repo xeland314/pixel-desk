@@ -237,5 +237,7 @@ body.desktop .room-body { bottom: 96px; }   /* deja sitio al panel de LXQt */
 
 .hud-bottom { z-index: 10; bottom: 18px; gap: 36px; color: var(--muted); font-size: 15px; }
 .hud-bottom b { color: var(--ink); font-weight: 700; }
+/* En ventanas pequeñas (p. ej. 960 px) el hueco fijo no deja sitio a 9–10 atajos. */
+@media (max-width: 1100px) { .hud-bottom { gap: 12px; } }
 /* En modo escritorio el panel de LXQt suele tapar el borde inferior. */
 body.desktop .hud-bottom { bottom: 60px; }

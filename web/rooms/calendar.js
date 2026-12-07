@@ -8,7 +8,11 @@ const DOW = ['LUN', 'MAR', 'MIE', 'JUE', 'VIE', 'SAB', 'DOM'];
 const DOW_FULL = ['LUNES', 'MARTES', 'MIÉRCOLES', 'JUEVES', 'VIERNES', 'SÁBADO', 'DOMINGO'];
 const MONTHS = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
 const COLORS = ['orange', 'cyan', 'green', 'magic', 'red', 'sage'];
-const REPEATS = [['none', 'NO'], ['weekly', 'SEMANA'], ['monthly', 'MES'], ['yearly', 'AÑO']];
+const REPEATS = [['none', 'NO'], ['daily', 'DÍA'], ['weekly', 'SEMANA'], ['monthly', 'MES'], ['yearly', 'AÑO'], ['dates', 'FECHAS']];
+const UNITS = { daily: ['DÍA', 'DÍAS'], weekly: ['SEMANA', 'SEMANAS'], monthly: ['MES', 'MESES'], yearly: ['AÑO', 'AÑOS'] };
+const WEEK_DAYS = [1, 2, 3, 4, 5, 6, 0];   // orden de los botones LUN…DOM, como Date.getDay() (0 = domingo)
+const MAX_DATES = 366;
+const COUNT_SCAN = 40000;                  // días máximos que se recorren buscando la última aparición
 const MAX_CHIPS = 3;
 
 // Enlaza la hoja de estilos una sola vez.
@@ -43,17 +47,20 @@ function isoWeek(d) {
   return Math.ceil(((t - y0) / DAY_MS + 1) / 7);
 }
 
-// ¿El evento (con su repetición) cae en el día ds?
-function occursOn(ev, ds, d) {
-  if (ds < ev.date) return false;
-  if (ev.until && ds > ev.until) return false;
-  if (ev.skip && ev.skip.includes(ds)) return false;
+// ¿Cae la regla de repetición (sin límites ni días saltados) en el día d?
+function ruleHits(ev, ds, d) {
   if (ds === ev.date) return true;
   const s = parseDate(ev.date);
   const every = Math.max(1, ev.every || 1);
   switch (ev.repeat) {
-    case 'weekly':
-      return Math.round((d - s) / DAY_MS) % (7 * every) === 0;
+    case 'daily':
+      return Math.round((d - s) / DAY_MS) % every === 0;
+    case 'weekly': {
+      // las semanas (lunes a domingo) se cuentan desde la semana de la fecha
+      const weeks = Math.round((addDays(d, -dow(d)) - addDays(s, -dow(s))) / (7 * DAY_MS));
+      if (weeks % every !== 0) return false;
+      return ev.days && ev.days.length ? ev.days.includes(d.getDay()) : d.getDay() === s.getDay();
+    }
     case 'monthly': {
       const months = (d.getFullYear() - s.getFullYear()) * 12 + d.getMonth() - s.getMonth();
       return months % every === 0 && d.getDate() === Math.min(s.getDate(), daysIn(d.getFullYear(), d.getMonth()));
@@ -62,9 +69,63 @@ function occursOn(ev, ds, d) {
       const years = d.getFullYear() - s.getFullYear();
       return years % every === 0 && d.getMonth() === s.getMonth() && d.getDate() === Math.min(s.getDate(), daysIn(d.getFullYear(), d.getMonth()));
     }
+    case 'dates':
+      return !!ev.dates && ev.dates.includes(ds);
     default:
       return false;
   }
+}
+
+// Fecha de la última aparición según `count` ('' = sin tope). Las saltadas
+// cuentan (como EXDATE con COUNT en RFC 5545). Se cachea por evento: editar
+// crea un objeto nuevo y además se comprueba la firma de los campos que cuentan.
+const countEnds = new WeakMap();
+function countEnd(ev) {
+  if (!ev.count || !UNITS[ev.repeat]) return '';
+  const sig = [ev.repeat, ev.every, ev.days, ev.date, ev.count].join('|');
+  const c = countEnds.get(ev);
+  if (c && c.sig === sig) return c.last;
+  let last = '', n = 1, d = parseDate(ev.date);
+  if (ev.count <= 1) last = ev.date;
+  for (let i = 0; !last && i < COUNT_SCAN; i++) {
+    d = addDays(d, 1);
+    const ds = fmt(d);
+    if (ruleHits(ev, ds, d) && ++n >= ev.count) last = ds;
+  }
+  countEnds.set(ev, { sig, last });
+  return last;
+}
+
+// Estado del evento en el día ds: 'on' (ocurre), 'skipped' (le tocaba pero se
+// quitó ese día) o null (no le toca).
+function occurrence(ev, ds, d) {
+  if (ds < ev.date) return null;
+  if (ev.repeat !== 'dates') {
+    if (ev.until && ds > ev.until) return null;
+    const last = countEnd(ev);
+    if (last && ds > last) return null;
+  }
+  if (!ruleHits(ev, ds, d)) return null;
+  return ev.skip && ev.skip.includes(ds) ? 'skipped' : 'on';
+}
+const occursOn = (ev, ds, d) => occurrence(ev, ds, d) === 'on';
+const repeats = (ev) => !!ev.repeat && ev.repeat !== 'none';
+
+// Etiqueta de repetición para la agenda: 'CADA DÍA', 'LUN MIE VIE', '12 FECHAS'…
+function repeatLabel(ev) {
+  if (!repeats(ev)) return '';
+  if (ev.repeat === 'dates') return `${1 + (ev.dates || []).filter((x) => x !== ev.date).length} FECHAS`;
+  const n = ev.every > 1 ? ev.every : 1;
+  const [one, many] = UNITS[ev.repeat] || ['', ''];
+  const tags = [];
+  const days = ev.repeat === 'weekly' && ev.days && ev.days.length ? WEEK_DAYS.filter((x) => ev.days.includes(x)).map((x) => DOW[(x + 6) % 7]) : [];
+  if (n > 1) tags.push(`CADA ${n} ${many}`);
+  else if (ev.repeat === 'daily') tags.push('CADA DÍA');
+  else if (!days.length) tags.push(`CADA ${one}`);
+  if (days.length) tags.push(days.join(' '));
+  if (ev.count) tags.push(`${ev.count} ${ev.count > 1 ? 'VECES' : 'VEZ'}`);
+  if (ev.until) tags.push(`HASTA ${ev.until}`);
+  return tags.join(' · ');
 }
 const byTime = (a, b) => (a.time || '').localeCompare(b.time || '') || (a.title || '').localeCompare(b.title || '');
 
@@ -182,7 +243,7 @@ const el = (tag, cls, text) => {
 export default {
   id: 'calendar',
   label: 'CALENDARIO',
-  hints: [['←↑↓→', 'DÍA'], ['[ ]', 'MES'], ['N', 'NUEVO'], ['ENTER', 'EDITAR'], ['SUPR', 'BORRAR']],   // además: H/Inicio = hoy, , . = elegir evento
+  hints: [['←↑↓→', 'DÍA'], ['[ ]', 'MES'], ['N', 'NUEVO'], ['ENTER', 'EDITAR'], ['Q', 'QUITAR'], ['SUPR', 'BORRAR'], ['ALT+↵', 'MARCAR']],   // además: H/Inicio = hoy, , . = elegir evento; ALT+↵ (con ALT+←↑↓→ y ALT+[ ]) elige fechas en el formulario del modo FECHAS
 
   mount(root, ctx) {
     root.innerHTML = `
@@ -270,7 +331,15 @@ export default {
     function eventsOn(ds, d = parseDate(ds)) {
       return allEvents().filter((e) => occursOn(e, ds, d)).sort(byTime);
     }
-    const editable = (ds) => eventsOn(ds).filter((e) => !e.feed);
+    // Agenda del día: lo que ocurre más los eventos propios cuya aparición se quitó ese día
+    function agendaOn(ds) {
+      const d = parseDate(ds);
+      return allEvents().filter((e) => { const o = occurrence(e, ds, d); return o === 'on' || (o === 'skipped' && !e.feed); }).sort(byTime);
+    }
+    const isSkipped = (ev, ds) => !ev.feed && !!ev.skip && ev.skip.includes(ds);
+    const editable = (ds) => agendaOn(ds).filter((e) => !e.feed);
+    // El formulario en modo FECHAS usa la cuadrícula para marcar días
+    const datesMode = () => !!form && form.ev.repeat === 'dates';
 
     // ── Cuadrícula del mes ───────────────────────────────────────────────
     function chipEl(ev) {
@@ -292,6 +361,7 @@ export default {
       DOW.forEach((n, i) => cells.push(el('div', `cell head${i >= 5 ? ' we' : ''}`, n)));
       // los eventos se expanden una sola vez por día visible
       const evs = allEvents();
+      const marks = datesMode() ? new Set(form.ev.dates) : null;
       for (let w = 0; w < 6; w++) {
         const wd = addDays(start, w * 7);
         cells.push(el('div', 'cell wk', pad(isoWeek(addDays(wd, 3)))));
@@ -304,6 +374,10 @@ export default {
           if (d.getMonth() !== m) cell.classList.add('out');
           if (ds === today) cell.classList.add('today');
           if (ds === sel) cell.classList.add('sel');
+          if (marks) {
+            if (ds === form.ev.date) cell.classList.add('mark0');
+            else if (marks.has(ds)) cell.classList.add('mark');
+          }
           const num = el('div', 'num', d.getDate());
           if (ds === today) num.appendChild(todayRing());
           const top = el('div', 'cell-top');
@@ -316,6 +390,7 @@ export default {
             const c = chipEl(ev);
             c.addEventListener('click', (e) => {
               e.stopPropagation();
+              if (datesMode()) { toggleDate(ds); return; }
               select(ds);
               if (!ev.feed) openForm(ev);
             });
@@ -324,8 +399,8 @@ export default {
           });
           if (list.length > MAX_CHIPS) chips.appendChild(el('div', 'more', `+${list.length - MAX_CHIPS}`));
           cell.appendChild(chips);
-          cell.addEventListener('click', () => select(ds));
-          cell.addEventListener('dblclick', () => { select(ds); openForm(null); });
+          cell.addEventListener('click', () => (datesMode() ? toggleDate(ds) : select(ds)));
+          cell.addEventListener('dblclick', () => { if (!datesMode()) { select(ds); openForm(null); } });
           cells.push(cell);
         }
       }
@@ -350,7 +425,8 @@ export default {
     }
 
     function agendaItem(ev, idx) {
-      const it = el('div', `ag c-${COLORS.includes(ev.color) ? ev.color : 'orange'}${ev.feed ? ' ro' : ''}`);
+      const gone = isSkipped(ev, sel);   // aparición quitada: se ve tachada y se puede recuperar
+      const it = el('div', `ag c-${COLORS.includes(ev.color) ? ev.color : 'orange'}${ev.feed ? ' ro' : ''}${gone ? ' gone' : ''}`);
       if (!ev.feed && idx === pick) it.classList.add('pick');
       if (armed === ev.id) it.classList.add('armed');
       const time = el('div', 'ag-time', ev.time ? (ev.end ? `${ev.time}-${ev.end}` : ev.time) : 'TODO EL DÍA');
@@ -358,10 +434,10 @@ export default {
       body.appendChild(el('div', 'ag-title', ev.title || '(sin título)'));
       if (ev.note) body.appendChild(el('div', 'ag-note', ev.note));
       const tags = [];
-      const every = ev.every > 1 ? `CADA ${ev.every} ` : 'CADA ';
-      if (ev.repeat === 'weekly') tags.push(`${every}${ev.every > 1 ? 'SEMANAS' : 'SEMANA'}`);
-      else if (ev.repeat === 'monthly') tags.push(`${every}${ev.every > 1 ? 'MESES' : 'MES'}`);
-      else if (ev.repeat === 'yearly') tags.push(`${every}${ev.every > 1 ? 'AÑOS' : 'AÑO'}`);
+      const rl = repeatLabel(ev);
+      if (rl) tags.push(rl);
+      if (gone) tags.push('DÍA QUITADO');
+      else if (!ev.feed && ev.skip && ev.skip.length) tags.push(`${ev.skip.length} QUITAD${ev.skip.length > 1 ? 'OS' : 'O'}`);
       if (ev.feed) tags.push(`ICS · ${(feedInfo.find((f) => f.id === ev.feed)?.title || ev.feed).toUpperCase()}`);
       if (tags.length) body.appendChild(el('div', 'ag-tags', tags.join(' · ')));
       it.append(time, body);
@@ -372,6 +448,13 @@ export default {
         del.title = 'Borrar';
         del.addEventListener('click', (e) => { e.stopPropagation(); pick = idx; requestDelete(ev); });
         body.appendChild(warn);
+        if (repeats(ev)) {
+          const sk = el('button', 'ag-skip', gone ? 'RECUPERAR' : 'QUITAR ESTE DÍA');
+          sk.type = 'button';
+          sk.title = gone ? 'Volver a mostrar este día (Q)' : 'Quitar solo este día de la serie (Q)';
+          sk.addEventListener('click', (e) => { e.stopPropagation(); pick = idx; toggleSkip(ev, sel); });
+          body.appendChild(sk);
+        }
         it.appendChild(del);
         it.addEventListener('click', () => { pick = idx; openForm(ev); });
       }
@@ -379,7 +462,7 @@ export default {
     }
 
     function renderList() {
-      const list = eventsOn(sel);
+      const list = agendaOn(sel);
       const local = list.filter((e) => !e.feed);
       pick = Math.max(0, Math.min(pick, local.length - 1));
       const kids = [];
@@ -392,6 +475,7 @@ export default {
       });
       if (!list.length && !form) kids.push(el('div', 'side-empty', '- sin eventos -'));
       listEl.replaceChildren(...kids);
+      root.querySelector('.cal-side').classList.toggle('editing', !!form);   // con formulario, PRÓXIMOS se oculta para dar altura
       if (form) queueMicrotask(() => { const t = listEl.querySelector('.f-title'); if (t && document.activeElement !== t) t.focus(); });
     }
 
@@ -461,12 +545,94 @@ export default {
         sw.appendChild(b);
       });
       const rep = el('div', 'f-repeat');
+      const opts = el('div', 'f-opts');
       REPEATS.forEach(([v, name]) => {
         const b = el('button', `f-rp${(ev.repeat || 'none') === v ? ' on' : ''}`, name);
         b.type = 'button';
-        b.addEventListener('click', () => { ev.repeat = v; rep.querySelectorAll('.f-rp').forEach((x) => x.classList.toggle('on', x === b)); });
+        b.addEventListener('click', () => {
+          const was = datesMode();
+          ev.repeat = v;
+          rep.querySelectorAll('.f-rp').forEach((x) => x.classList.toggle('on', x === b));
+          buildOpts();
+          if (was || datesMode()) renderGrid();
+        });
         rep.appendChild(b);
       });
+
+      // Opciones según el modo: CADA N, días de la semana, fin de la serie, fechas, quitadas
+      const fs = form;   // estado de edición (texto de los campos numéricos y modo de fin)
+      const numInput = (cls, key, ph, max) => {
+        const i = textInput(cls, fs[key], ph, max);
+        i.inputMode = 'numeric';
+        i.addEventListener('input', () => { fs[key] = i.value; });
+        return i;
+      };
+      function buildOpts() {
+        const kids = [];
+        const rp = ev.repeat || 'none';
+        if (UNITS[rp]) {
+          const row = el('div', 'f-row f-every');
+          row.append(field('CADA', numInput('f-every-in', 'every', '1', 2), 'num'), el('span', 'f-unit', UNITS[rp][1]));
+          kids.push(row);
+        }
+        if (rp === 'weekly') {
+          const wd = el('div', 'f-days');
+          WEEK_DAYS.forEach((n) => {
+            const b = el('button', `f-dw${fs.days.has(n) ? ' on' : ''}`, DOW[(n + 6) % 7]);
+            b.type = 'button';
+            b.title = DOW_FULL[(n + 6) % 7];
+            b.addEventListener('click', () => { if (fs.days.has(n)) fs.days.delete(n); else fs.days.add(n); b.classList.toggle('on', fs.days.has(n)); });
+            wd.appendChild(b);
+          });
+          kids.push(el('div', 'f-label', 'DÍAS (VACÍO = EL DE LA FECHA)'), wd);
+        }
+        if (UNITS[rp]) {
+          const endRow = el('div', 'f-repeat f-end');
+          [['never', 'NUNCA'], ['count', 'N VECES'], ['until', 'HASTA']].forEach(([m, name]) => {
+            const b = el('button', `f-rp${fs.end === m ? ' on' : ''}`, name);
+            b.type = 'button';
+            b.addEventListener('click', () => { fs.end = m; buildOpts(); });
+            endRow.appendChild(b);
+          });
+          kids.push(el('div', 'f-label', 'FIN DE LA SERIE'), endRow);
+          if (fs.end === 'count') kids.push(field('VECES (1-999, CUENTAN LAS QUITADAS)', numInput('f-count', 'count', '10', 3)));
+          if (fs.end === 'until') {
+            const u = textInput('f-until', fs.until, 'AAAA-MM-DD', 10);
+            u.addEventListener('input', () => { fs.until = u.value; });
+            kids.push(field('ÚLTIMO DÍA', u));
+          }
+        }
+        if (rp === 'dates') {
+          const info = el('div', 'f-dates');
+          const n = el('span', 'f-label f-dates-n');
+          const clr = el('button', 'cal-btn f-mini', 'LIMPIAR');
+          clr.type = 'button';
+          clr.addEventListener('click', () => { ev.dates = []; fs.refresh(); renderGrid(); });
+          info.append(n, clr);
+          fs.refresh = () => { n.textContent = `${1 + ev.dates.filter((x) => x !== ev.date).length} FECHAS MARCADAS`; };
+          fs.refresh();
+          kids.push(info, el('div', 'f-hint', 'CLIC EN EL CALENDARIO · ALT+←↑↓→ MUEVE · ALT+ENTER MARCA'));
+        } else fs.refresh = null;
+        if (rp !== 'none' && ev.skip && ev.skip.length) {
+          const sk = el('div', 'f-skips');
+          sk.appendChild(el('span', 'f-label', `${ev.skip.length} DÍAS QUITADOS`));
+          ev.skip.slice(0, 6).forEach((d) => {
+            const b = el('button', 'f-skip', `${d.slice(5)} ✕`);
+            b.type = 'button';
+            b.title = `Recuperar ${d}`;
+            b.addEventListener('click', () => { ev.skip = ev.skip.filter((x) => x !== d); buildOpts(); });
+            sk.appendChild(b);
+          });
+          if (ev.skip.length > 6) sk.appendChild(el('span', 'f-label', `+${ev.skip.length - 6}`));
+          const all = el('button', 'cal-btn f-mini', 'RESTAURAR TODOS');
+          all.type = 'button';
+          all.addEventListener('click', () => { ev.skip = []; buildOpts(); });
+          sk.appendChild(all);
+          kids.push(sk);
+        }
+        opts.replaceChildren(...kids);
+      }
+      buildOpts();
 
       const err = el('div', 'f-err');
       const actions = el('div', 'f-actions');
@@ -492,13 +658,14 @@ export default {
       f.append(
         title,
         el('div', 'f-row', ''),
-        sw, rep, note, err, actions,
+        sw, rep, opts, note, err, actions,
       );
       const row = f.querySelector('.f-row');
       row.append(field('FECHA', date, 'wide'), field('HORA', time), field('FIN', end));
       f.insertBefore(el('div', 'f-label hdr', form.isNew ? 'NUEVO EVENTO' : 'EDITAR EVENTO'), title);
 
-      const fail = (msg, input) => { err.textContent = msg; input.focus(); input.select?.(); };
+      date.addEventListener('input', () => { if (validDate(date.value.trim())) { ev.date = date.value.trim(); if (datesMode()) renderGrid(); } });
+      const fail = (msg, input) => { err.textContent = msg; input?.focus(); input?.select?.(); };
       f.addEventListener('submit', (e) => {
         e.preventDefault();
         const t = title.value.trim();
@@ -508,6 +675,24 @@ export default {
         if (tm && !validTime(tm)) return fail('HORA: HH:MM (24 H)', time);
         if (en && !tm) return fail('EL FIN NECESITA HORA DE INICIO', time);
         if (en && !validTime(en)) return fail('FIN: HH:MM (24 H)', end);
+        const rp = ev.repeat || 'none';
+        if (UNITS[rp]) {
+          const n = fs.every.trim() === '' ? 1 : Number(fs.every);
+          if (!Number.isInteger(n) || n < 1 || n > 99) return fail('CADA: DE 1 A 99', f.querySelector('.f-every-in'));
+          ev.every = n;
+          delete ev.count; delete ev.until;
+          if (fs.end === 'count') {
+            const c = Number(fs.count);
+            if (fs.count.trim() === '' || !Number.isInteger(c) || c < 1 || c > 999) return fail('VECES: DE 1 A 999', f.querySelector('.f-count'));
+            ev.count = c;
+          } else if (fs.end === 'until') {
+            const u = fs.until.trim();
+            if (!validDate(u)) return fail('ÚLTIMO DÍA: AAAA-MM-DD', f.querySelector('.f-until'));
+            if (u < date.value.trim()) return fail('EL ÚLTIMO DÍA ES ANTERIOR A LA FECHA', f.querySelector('.f-until'));
+            ev.until = u;
+          }
+        }
+        if (rp === 'weekly') ev.days = WEEK_DAYS.filter((n) => fs.days.has(n));
         ev.title = t;
         ev.date = date.value.trim();
         ev.time = tm;
@@ -516,6 +701,7 @@ export default {
         commitForm();
       });
       f.addEventListener('keydown', (e) => {
+        if (e.altKey && datesMode() && datesKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
         if (e.key === 'Enter' && e.target === note && e.shiftKey) return;     // salto de línea en la nota
         if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); f.requestSubmit(); }
       });
@@ -527,23 +713,45 @@ export default {
       if (!loaded) return;
       disarm();
       if (src) {
-        form = { ev: { repeat: 'none', ...src }, isNew: false, src };
+        // copia propia de los arrays: lo editado no toca el evento hasta GUARDAR
+        form = { ev: { repeat: 'none', ...src, skip: [...(src.skip || [])], dates: [...(src.dates || [])] }, isNew: false, src };
         pick = Math.max(0, editable(sel).indexOf(src));
       } else {
-        form = { ev: { id: uid(), date: sel, time: '', end: '', title: '', note: '', color: COLORS[Math.floor(Math.random() * COLORS.length)], repeat: 'none' }, isNew: true, src: null };
+        form = { ev: { id: uid(), date: sel, time: '', end: '', title: '', note: '', color: COLORS[Math.floor(Math.random() * COLORS.length)], repeat: 'none', skip: [], dates: [] }, isNew: true, src: null };
       }
+      const e0 = form.ev;
+      Object.assign(form, {
+        every: String(e0.every || 1), count: e0.count ? String(e0.count) : '', until: e0.until || '',
+        end: e0.count ? 'count' : e0.until ? 'until' : 'never',
+        days: new Set(e0.days || []), refresh: null,
+      });
       renderList();
+      if (datesMode()) renderGrid();
     }
     function closeForm() {
       if (!form) return;
+      const was = datesMode();
       form = null;
       if (document.activeElement && document.activeElement.blur && root.contains(document.activeElement)) document.activeElement.blur();
       renderList();
+      if (was) renderGrid();
     }
     function commitForm() {
       const { ev, isNew, src } = form;
       const clean = { ...ev };
-      if (!clean.repeat || clean.repeat === 'none') { delete clean.repeat; delete clean.every; delete clean.until; delete clean.skip; }
+      // solo se guardan los campos que aplican al modo elegido
+      const rp = clean.repeat || 'none';
+      if (rp === 'none') { for (const k of ['repeat', 'every', 'until', 'count', 'days', 'dates', 'skip']) delete clean[k]; }
+      else if (rp === 'dates') {
+        for (const k of ['every', 'until', 'count', 'days']) delete clean[k];
+        clean.dates = [...new Set(clean.dates)].filter((x) => validDate(x) && x !== clean.date).sort().slice(0, MAX_DATES);
+      } else {
+        delete clean.dates;
+        if (!(clean.every > 1)) delete clean.every;
+        if (rp !== 'weekly' || !clean.days || !clean.days.length || (clean.days.length === 1 && clean.days[0] === parseDate(clean.date).getDay())) delete clean.days;
+      }
+      if (!clean.skip || !clean.skip.length) delete clean.skip;
+      if (!clean.dates || !clean.dates.length) delete clean.dates;
       if (!clean.time) { clean.time = ''; clean.end = ''; }
       if (isNew) data.events.push(clean);
       else data.events[data.events.indexOf(src)] = clean;
@@ -571,6 +779,51 @@ export default {
       renderList();
     }
 
+    // ── Quitar / recuperar apariciones sueltas ───────────────────────────
+    function toggleSkip(ev, ds) {
+      if (!ev || ev.feed || !repeats(ev)) return;
+      const list = ev.skip || [];
+      ev.skip = list.includes(ds) ? list.filter((x) => x !== ds) : [...list, ds].sort();
+      if (!ev.skip.length) delete ev.skip;
+      renderAll();
+      changed();
+    }
+
+    // ── Modo FECHAS del formulario: la cuadrícula marca/desmarca días ────
+    function toggleDate(ds) {
+      const ev = form.ev;
+      sel = ds;
+      if (ds !== ev.date) {   // la fecha del evento siempre ocurre: no se conmuta
+        if (ev.dates.includes(ds)) ev.dates = ev.dates.filter((x) => x !== ds);
+        else if (ev.dates.length < MAX_DATES) ev.dates = [...ev.dates, ds].sort();
+      }
+      if (form.refresh) form.refresh();
+      renderGrid();
+      renderHead();
+    }
+    // Mueve el día elegido sin cerrar el formulario
+    function pickDay(ds) {
+      sel = ds;
+      renderGrid();
+      renderHead();
+      renderNext();
+    }
+    // Teclas del modo FECHAS (con ALT, para que funcionen también con el foco en un campo)
+    function datesKey(ev) {
+      const d = parseDate(sel);
+      const m = (n) => { const t = d.getFullYear() * 12 + d.getMonth() + n, y = Math.floor(t / 12), mo = t - y * 12; return fmt(new Date(y, mo, Math.min(d.getDate(), daysIn(y, mo)))); };
+      switch (ev.key) {
+        case 'ArrowLeft': pickDay(fmt(addDays(d, -1))); return true;
+        case 'ArrowRight': pickDay(fmt(addDays(d, 1))); return true;
+        case 'ArrowUp': pickDay(fmt(addDays(d, -7))); return true;
+        case 'ArrowDown': pickDay(fmt(addDays(d, 7))); return true;
+        case 'PageUp': case '[': pickDay(m(-1)); return true;
+        case 'PageDown': case ']': pickDay(m(1)); return true;
+        case 'Enter': case ' ': toggleDate(sel); return true;
+        default: return false;
+      }
+    }
+
     // ── Selección y navegación ───────────────────────────────────────────
     function select(ds) {
       if (ds === sel) return;
@@ -590,8 +843,9 @@ export default {
       const s = parseDate(sel);
       const total = s.getFullYear() * 12 + s.getMonth() + n;
       const y = Math.floor(total / 12), m = total - y * 12;
-      select(fmt(new Date(y, m, Math.min(s.getDate(), daysIn(y, m)))));
+      go(fmt(new Date(y, m, Math.min(s.getDate(), daysIn(y, m)))));
     }
+    const go = (ds) => (datesMode() ? pickDay(ds) : select(ds));
 
     // ── Carga ────────────────────────────────────────────────────────────
     ctx.api('/api/calendar')
@@ -628,7 +882,7 @@ export default {
       switch (b.dataset.act) {
         case 'prev': shiftMonth(-1); break;
         case 'next': shiftMonth(1); break;
-        case 'today': today = todayStr(); select(today); break;
+        case 'today': today = todayStr(); go(today); break;
         case 'new': openForm(null); break;
         default:
       }
@@ -673,6 +927,7 @@ export default {
           if (local.length) { pick = (pick + (lower === '.' ? 1 : -1) + local.length) % local.length; renderList(); }
           break;
         case 'Delete': if (local[pick]) requestDelete(local[pick]); break;
+        case 'q': if (local[pick] && repeats(local[pick])) toggleSkip(local[pick], sel); break;
         default: return false;
       }
       ev.preventDefault();
