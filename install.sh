@@ -1,31 +1,44 @@
 #!/usr/bin/env bash
-# Instalador de pixel-desk para el usuario actual (sin root, salvo --deps).
+# Instalador de pixel-desk.
 #
 #   ./install.sh                      desde un clon del repo
 #   curl -fsSL https://raw.githubusercontent.com/xeland314/pixel-desk/main/install.sh | bash
-#   curl -fsSL …/install.sh | bash -s -- --deps --autostart
+#   curl -fsSL …/install.sh | bash -s -- --deb --autostart
+#
+# Dos formas de instalar:
+#   .deb      (Debian, Ubuntu y derivadas) baja el paquete de la última Release
+#             y lo instala con apt, que pone las dependencias. Pide sudo.
+#   compilar  (cualquier distro) compila e instala en ~/.local, sin root.
+# En Debian/Ubuntu pregunta cuál usar (por defecto el .deb; desde un clon,
+# compilar). Sin terminal donde preguntar, elige ese mismo valor por defecto.
 #
 # Opciones:
-#   --deps         instala las dependencias del sistema (apt, dnf, pacman o zypper; usa sudo)
+#   --deb          instala el paquete .deb de la Release
+#   --source       compila e instala en ~/.local
+#   --deps         (al compilar) instala antes las dependencias: apt, dnf, pacman o zypper; usa sudo
 #   --autostart    arranca pixel-desk como fondo de escritorio al iniciar sesión
-#   --uninstall    quita binario, script, lanzador y autoarranque (deja config y datos)
-#   --ref REF      rama o etiqueta a descargar cuando no se ejecuta desde un clon (por defecto main)
+#   --uninstall    quita lo instalado (paquete o compilado); deja config y datos
+#   --ref REF      al compilar: rama o etiqueta a descargar (por defecto main);
+#                  con el .deb: etiqueta vX.Y.Z de la Release (por defecto la última)
 #   -h, --help     esta ayuda
 #
-# Qué instala:
+# Qué deja al compilar:
 #   ~/.local/bin/pixel-desk                              el binario (web/ y config/ van dentro)
 #   ~/.local/share/pixel-desk/scripts/spotify-desk.sh    script del tocadiscos
 #   ~/.local/share/applications/pixel-desk.desktop       entrada en el menú
+# Con el .deb: /usr/bin/pixel-desk y el resto en /usr/share. En los dos casos:
 #   ~/.config/pixel-desk/*.json                          configuración de ejemplo (nunca sobrescribe)
 #   ~/.config/autostart/pixel-desk.desktop               solo con --autostart
 #
 # Variables: PREFIX (por defecto ~/.local), XDG_CONFIG_HOME, XDG_DATA_HOME.
 set -euo pipefail
 
-REPO_URL="https://github.com/xeland314/pixel-desk"
+REPO="xeland314/pixel-desk"
+REPO_URL="https://github.com/$REPO"
 THREE_VERSION="0.180.0"
 THREE_SHA512="o+qycAMZrh+TsE01GqWUxUIKR1AL0S8pq7zDkYOQw8GqfX8b8VoCKYUoHbhiX5j+7hr8XsuHDVU6+gkQJQKg9w=="
 GO_MIN="1.24"
+MARK="X-PixelDesk-Installer=true"   # señala los .desktop que escribe este script
 
 PREFIX="${PREFIX:-$HOME/.local}"
 BIN_DIR="$PREFIX/bin"
@@ -36,16 +49,19 @@ APP_CONFIG="$CONFIG_HOME/pixel-desk"
 DESKTOP_FILE="$DATA_HOME/applications/pixel-desk.desktop"
 AUTOSTART_FILE="$CONFIG_HOME/autostart/pixel-desk.desktop"
 
-want_deps=0 want_autostart=0 want_uninstall=0 ref="main"
+mode="" want_deps=0 want_autostart=0 want_uninstall=0 ref=""
 
 say()  { printf '\033[1;33m▸\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m✓\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m!\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
 has()  { command -v "$1" >/dev/null 2>&1; }
-usage() { sed -n '2,/^set -euo/p' "$0" 2>/dev/null | sed '$d; s/^# \{0,1\}//' || echo "uso: install.sh [--deps] [--autostart] [--uninstall] [--ref REF]"; }
+usage() { sed -n '2,/^set -euo/p' "$0" 2>/dev/null | sed '$d; s/^# \{0,1\}//' || echo "uso: install.sh [--deb|--source] [--deps] [--autostart] [--uninstall] [--ref REF]"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
+    --deb) mode=deb ;;
+    --source) mode=source ;;
     --deps) want_deps=1 ;;
     --autostart) want_autostart=1 ;;
     --uninstall) want_uninstall=1 ;;
@@ -56,23 +72,202 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-[ "$(id -u)" -ne 0 ] || die "ejecútalo como tu usuario, no como root (instala en tu \$HOME)"
+[ "$(id -u)" -ne 0 ] || die "ejecútalo como tu usuario, no como root (sudo se pide solo cuando hace falta)"
 [ "$(uname -s)" = "Linux" ] || die "pixel-desk solo funciona en Linux (X11)"
+
+tmp="$(mktemp -d)"
+cleanup() { rm -rf "$tmp"; }
+trap cleanup EXIT
+
+# ¿Se ejecuta desde un clon del repo?
+src=""
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
+  d="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  if [ -f "$d/go.mod" ] && grep -q '^module pixel-desk' "$d/go.mod"; then src="$d"; fi
+fi
+
+can_deb() { has apt-get && has dpkg; }
+pkg_installed() { dpkg-query -W -f='${Status}' pixel-desk 2>/dev/null | grep -q 'install ok installed'; }
+
+# Un .desktop es nuestro si lleva la marca (o es de la primera versión del
+# instalador, que no la ponía). Los que escribiste a mano no se tocan.
+ours() { [ -f "$1" ] && { grep -qx "$MARK" "$1" || grep -qx 'Comment=Escritorio pixel-art 2.5D' "$1"; }; }
+
+# Cierra solo el pixel-desk de esa ruta, nunca uno lanzado desde el repo.
+stop_binary() {
+  for pid in $(pgrep -x pixel-desk 2>/dev/null || true); do
+    if [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$1" ]; then kill "$pid" 2>/dev/null || true; fi
+  done
+}
+
+remove_local() {   # lo que deja la instalación compilada
+  stop_binary "$BIN_DIR/pixel-desk"
+  rm -f "$BIN_DIR/pixel-desk" "$APP_DATA/scripts/spotify-desk.sh"
+  rmdir "$APP_DATA/scripts" 2>/dev/null || true
+  if ours "$DESKTOP_FILE"; then rm -f "$DESKTOP_FILE"; fi
+}
+
+need_sudo() { has sudo || die "hace falta sudo para $1"; }
 
 # ── Desinstalar ──────────────────────────────────────────────────────────────
 if [ "$want_uninstall" -eq 1 ]; then
-  # Solo se cierra el binario instalado, no un pixel-desk lanzado desde el repo.
-  for pid in $(pgrep -x pixel-desk 2>/dev/null || true); do
-    [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$BIN_DIR/pixel-desk" ] && kill "$pid" 2>/dev/null || true
-  done
-  rm -f "$BIN_DIR/pixel-desk" "$DESKTOP_FILE" "$AUTOSTART_FILE" "$APP_DATA/scripts/spotify-desk.sh"
-  rmdir "$APP_DATA/scripts" 2>/dev/null || true
+  if [ -e "$BIN_DIR/pixel-desk" ]; then
+    remove_local
+    ok "quitada la versión compilada de $BIN_DIR"
+  fi
+  if can_deb && pkg_installed; then
+    need_sudo "quitar el paquete"
+    stop_binary /usr/bin/pixel-desk
+    say "quitando el paquete pixel-desk (sudo apt-get remove)"
+    sudo apt-get remove -y pixel-desk
+    ok "paquete quitado"
+  fi
+  if ours "$AUTOSTART_FILE"; then
+    rm -f "$AUTOSTART_FILE"
+    ok "quitado el autoarranque"
+  elif [ -f "$AUTOSTART_FILE" ]; then
+    warn "no toco $AUTOSTART_FILE: no lo creó este instalador"
+  fi
   ok "pixel-desk desinstalado"
   say "se conservan tu configuración ($APP_CONFIG) y tus datos ($APP_DATA)"
   exit 0
 fi
 
-# ── Dependencias del sistema ─────────────────────────────────────────────────
+# ── Elegir la forma de instalar ──────────────────────────────────────────────
+if [ "$mode" = deb ] && ! can_deb; then
+  die "--deb necesita apt y dpkg (Debian, Ubuntu o derivadas); usa --source"
+fi
+if [ -z "$mode" ]; then
+  if ! can_deb; then
+    mode=source
+  else
+    default=deb; [ -n "$src" ] && default=source
+    if { : </dev/tty; } 2>/dev/null; then
+      if [ "$default" = deb ]; then d1=" (por defecto)"; d2=""; else d1=""; d2=" (por defecto)"; fi
+      echo "¿Cómo quieres instalar pixel-desk?"
+      echo "  1) paquete .deb de la última Release: apt pone las dependencias; pide sudo$d1"
+      echo "  2) compilar en ~/.local: necesita Go y las cabeceras de GTK; sin root$d2"
+      printf 'Elige [1/2]: '
+      read -r answer </dev/tty || answer=""
+      case "$answer" in
+        1) mode=deb ;;
+        2) mode=source ;;
+        "") mode="$default" ;;
+        *) die "respuesta no válida: $answer" ;;
+      esac
+    else
+      mode="$default"
+      say "sin terminal para preguntar: instalo con $mode (elige con --deb o --source)"
+    fi
+  fi
+fi
+
+# ── Configuración de ejemplo y autoarranque (comunes) ────────────────────────
+copy_examples() {   # $1 = carpeta con los *.json; $2 = "patch" para ajustar apps.json
+  mkdir -p "$APP_CONFIG"
+  for f in "$1"/*.json; do
+    name="$(basename "$f")"
+    dest="$APP_CONFIG/$name"
+    if [ -e "$dest" ]; then
+      say "se conserva tu $dest"
+      continue
+    fi
+    if [ "$name" = "apps.json" ] && [ "${2:-}" = patch ]; then
+      # Las rutas relativas al repo (./scripts/…) pasan al script instalado.
+      sed -e "s#\"\\./scripts/#\"$APP_DATA/scripts/#g" \
+          -e '/scripts\//s#, *"cwd": *"[^"]*"##' "$f" > "$dest"
+    else
+      cp "$f" "$dest"
+    fi
+    ok "config de ejemplo: $dest"
+  done
+}
+
+desktop_entry() {   # $1 = ejecutable con argumentos
+  cat <<EOF
+[Desktop Entry]
+Type=Application
+Name=pixel-desk
+Comment=Escritorio pixel-art 2.5D
+Exec=$1
+Icon=preferences-desktop-wallpaper
+Terminal=false
+Categories=Utility;
+$MARK
+EOF
+}
+
+setup_autostart() {   # $1 = ruta del binario
+  [ "$want_autostart" -eq 1 ] || return 0
+  if [ -f "$AUTOSTART_FILE" ] && ! ours "$AUTOSTART_FILE"; then
+    warn "ya tienes $AUTOSTART_FILE (no lo creó este instalador): no lo toco"
+    warn "para usar esta instalación, pon en él  Exec=$1 -desktop"
+    return 0
+  fi
+  mkdir -p "$(dirname "$AUTOSTART_FILE")"
+  { desktop_entry "$1 -desktop"; echo "X-GNOME-Autostart-enabled=true"; } > "$AUTOSTART_FILE"
+  ok "arrancará como fondo al iniciar sesión: $AUTOSTART_FILE"
+}
+
+finish() {   # $1 = ruta del binario
+  echo
+  ok "pixel-desk instalado ($1)"
+  echo "   pixel-desk              en una ventana"
+  echo "   pixel-desk -desktop     como fondo de escritorio"
+  echo "   configuración:          $APP_CONFIG  (apps.json, layout.json, weather.json…)"
+  if [ -n "$src" ]; then
+    echo "   desinstalar:            $src/install.sh --uninstall"
+  else
+    echo "   desinstalar:            curl -fsSL $REPO_URL/raw/main/install.sh | bash -s -- --uninstall"
+  fi
+}
+
+# ── Instalar el .deb ─────────────────────────────────────────────────────────
+if [ "$mode" = deb ]; then
+  has curl || die "hace falta curl para bajar el paquete"
+  need_sudo "instalar el paquete"
+  arch="$(dpkg --print-architecture)"
+  if [[ "$ref" =~ ^v[0-9] ]]; then api="https://api.github.com/repos/$REPO/releases/tags/$ref"
+  else api="https://api.github.com/repos/$REPO/releases/latest"; fi
+  [ -z "$ref" ] || [[ "$ref" =~ ^v[0-9] ]] || warn "--ref $ref no es una etiqueta vX.Y.Z: uso la última Release"
+
+  say "buscando el paquete para $arch"
+  curl -fsSL -H 'Accept: application/vnd.github+json' "$api" -o "$tmp/release.json" \
+    || die "no pude consultar las Releases de $REPO_URL (¿sin red?)"
+  # En cada asset, "digest" va antes que "browser_download_url".
+  read -r url digest < <(awk -v a="_${arch}.deb\"" '
+    /"digest":/ { d = $2; gsub(/[",]/, "", d) }
+    /"browser_download_url":/ && index($0, a) { u = $2; gsub(/[",]/, "", u); print u, (d == "" ? "-" : d); exit }
+    /"browser_download_url":/ { d = "" }' "$tmp/release.json") || true
+  [ -n "${url:-}" ] || die "la Release no tiene paquete para $arch: usa --source para compilar"
+
+  deb="$tmp/$(basename "$url")"
+  say "descargando $(basename "$url")"
+  curl -fsSL "$url" -o "$deb"
+  case "$digest" in
+    sha256:*)
+      [ "$(sha256sum "$deb" | cut -d' ' -f1)" = "${digest#sha256:}" ] \
+        || die "la suma sha256 del paquete no coincide: descarga corrupta o alterada"
+      ok "suma sha256 comprobada" ;;
+    *) warn "la Release no publica la suma del paquete: no se puede comprobar" ;;
+  esac
+
+  say "instalando con apt (sudo)"
+  sudo apt-get install -y "$deb"
+  pkg_installed || die "apt no dejó pixel-desk instalado"
+
+  # Una versión compilada en ~/.local/bin taparía la del paquete en el PATH.
+  if [ -e "$BIN_DIR/pixel-desk" ]; then
+    remove_local
+    ok "quitada la versión compilada anterior de $BIN_DIR (la sustituye el paquete)"
+  fi
+  copy_examples /usr/share/doc/pixel-desk/examples
+  setup_autostart /usr/bin/pixel-desk
+  finish /usr/bin/pixel-desk
+  exit 0
+fi
+
+# ── Compilar ─────────────────────────────────────────────────────────────────
 pkg_manager() {
   for pm in apt-get dnf pacman zypper; do has "$pm" && { echo "$pm"; return; }; done
 }
@@ -90,7 +285,7 @@ if [ "$want_deps" -eq 1 ]; then
   [ -n "$pm" ] || die "no reconozco el gestor de paquetes: instala a mano Go ≥ $GO_MIN, gcc, pkg-config, GTK 3 (dev) y WebKitGTK 4.1"
   cmd="$(deps_cmd "$pm")"
   say "instalando dependencias: $cmd"
-  [ "$pm" = "apt-get" ] && sudo apt-get update
+  if [ "$pm" = "apt-get" ]; then sudo apt-get update; fi
   $cmd
 fi
 
@@ -111,6 +306,7 @@ if [ ${#missing[@]} -gt 0 ]; then
   if [ -n "$pm" ]; then
     printf '  instálalas con:\n    %s\n  o vuelve a ejecutar con --deps\n' "$(deps_cmd "$pm")" >&2
   fi
+  if can_deb; then printf '  o instala el paquete ya compilado con --deb\n' >&2; fi
   exit 1
 fi
 
@@ -119,32 +315,23 @@ if [ "$(printf '%s\n%s\n' "$GO_MIN" "$go_ver" | sort -V | head -n1)" != "$GO_MIN
   die "tu Go es $go_ver y hace falta ≥ $GO_MIN (https://go.dev/dl/)"
 fi
 
-# ── Código fuente ────────────────────────────────────────────────────────────
-tmp=""
-cleanup() { if [ -n "$tmp" ]; then rm -rf "$tmp"; fi; }
-trap cleanup EXIT
-
-script_dir=""
-if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
-  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-fi
-if [ -n "$script_dir" ] && [ -f "$script_dir/go.mod" ] && grep -q '^module pixel-desk' "$script_dir/go.mod"; then
-  src="$script_dir"
+if [ -n "$src" ]; then
   say "compilando desde $src"
 else
-  tmp="$(mktemp -d)"
+  src_ref="${ref:-main}"
   src="$tmp/pixel-desk"
-  say "descargando pixel-desk ($ref)"
+  say "descargando pixel-desk ($src_ref)"
   if has git; then
-    git clone --quiet --depth 1 --branch "$ref" "$REPO_URL.git" "$src"
+    git clone --quiet --depth 1 --branch "$src_ref" "$REPO_URL.git" "$src"
   else
     has curl || die "hace falta git o curl para descargar el código"
     mkdir -p "$src"
-    curl -fsSL "$REPO_URL/archive/$ref.tar.gz" | tar -xz -C "$src" --strip-components=1
+    curl -fsSL "$REPO_URL/archive/$src_ref.tar.gz" | tar -xz -C "$src" --strip-components=1
   fi
 fi
+from_clone="$src"; [[ "$src" == "$tmp"/* ]] && from_clone=""
 
-# ── three.js → web/vendor ────────────────────────────────────────────────────
+# three.js → web/vendor
 vendor="$src/web/vendor"
 if [ ! -f "$vendor/three.module.js" ] || [ ! -f "$vendor/three.core.js" ]; then
   mkdir -p "$vendor"
@@ -155,79 +342,39 @@ if [ ! -f "$vendor/three.module.js" ] || [ ! -f "$vendor/three.core.js" ]; then
     has curl || die "hace falta npm o curl para descargar three.js"
     has openssl || die "hace falta openssl (o npm) para verificar la descarga de three.js"
     say "descargando three.js $THREE_VERSION"
-    dl="$(mktemp -d)"
-    curl -fsSL "https://registry.npmjs.org/three/-/three-$THREE_VERSION.tgz" -o "$dl/three.tgz"
-    sum="$(openssl dgst -sha512 -binary "$dl/three.tgz" | base64 -w0)"
-    [ "$sum" = "$THREE_SHA512" ] || { rm -rf "$dl"; die "la suma de three.js no coincide: descarga corrupta o alterada"; }
-    tar -xzf "$dl/three.tgz" -C "$dl" package/build/three.module.js package/build/three.core.js
-    cp "$dl/package/build/three.module.js" "$dl/package/build/three.core.js" "$vendor/"
-    rm -rf "$dl"
+    curl -fsSL "https://registry.npmjs.org/three/-/three-$THREE_VERSION.tgz" -o "$tmp/three.tgz"
+    sum="$(openssl dgst -sha512 -binary "$tmp/three.tgz" | base64 -w0)"
+    [ "$sum" = "$THREE_SHA512" ] || die "la suma de three.js no coincide: descarga corrupta o alterada"
+    tar -xzf "$tmp/three.tgz" -C "$tmp" package/build/three.module.js package/build/three.core.js
+    cp "$tmp/package/build/three.module.js" "$tmp/package/build/three.core.js" "$vendor/"
   fi
 fi
 
-# ── Compilar ─────────────────────────────────────────────────────────────────
 say "compilando (go build)"
 mkdir -p "$BIN_DIR"
 (cd "$src" && CGO_ENABLED=1 go build -trimpath -o "$BIN_DIR/pixel-desk.new" .)
 mv -f "$BIN_DIR/pixel-desk.new" "$BIN_DIR/pixel-desk"
 ok "binario en $BIN_DIR/pixel-desk"
 
-# ── Script del tocadiscos y configuración de ejemplo ─────────────────────────
-mkdir -p "$APP_DATA/scripts" "$APP_CONFIG"
+mkdir -p "$APP_DATA/scripts"
 install -m 0755 "$src/scripts/spotify-desk.sh" "$APP_DATA/scripts/spotify-desk.sh"
+copy_examples "$src/config" patch
 
-for f in "$src"/config/*.json; do
-  name="$(basename "$f")"
-  dest="$APP_CONFIG/$name"
-  if [ -e "$dest" ]; then
-    say "se conserva tu $dest"
-    continue
-  fi
-  if [ "$name" = "apps.json" ]; then
-    # Las rutas relativas al repo (./scripts/…) pasan al script instalado.
-    sed -e "s#\"\\./scripts/#\"$APP_DATA/scripts/#g" \
-        -e '/scripts\//s#, *"cwd": *"[^"]*"##' "$f" > "$dest"
-  else
-    cp "$f" "$dest"
-  fi
-  ok "config de ejemplo: $dest"
-done
-
-# ── Menú y autoarranque ──────────────────────────────────────────────────────
-desktop_entry() {   # $1 = argumentos extra
-  cat <<EOF
-[Desktop Entry]
-Type=Application
-Name=pixel-desk
-Comment=Escritorio pixel-art 2.5D
-Exec=$BIN_DIR/pixel-desk$1
-Icon=preferences-desktop-wallpaper
-Terminal=false
-Categories=Utility;
-EOF
-}
-mkdir -p "$(dirname "$DESKTOP_FILE")"
-desktop_entry "" > "$DESKTOP_FILE"
-ok "lanzador en el menú: $DESKTOP_FILE"
-
-if [ "$want_autostart" -eq 1 ]; then
-  mkdir -p "$(dirname "$AUTOSTART_FILE")"
-  { desktop_entry " -desktop"; echo "X-GNOME-Autostart-enabled=true"; } > "$AUTOSTART_FILE"
-  ok "arrancará como fondo al iniciar sesión: $AUTOSTART_FILE"
+if [ -f "$DESKTOP_FILE" ] && ! ours "$DESKTOP_FILE"; then
+  warn "ya tienes $DESKTOP_FILE (no lo creó este instalador): no lo toco"
+else
+  mkdir -p "$(dirname "$DESKTOP_FILE")"
+  desktop_entry "$BIN_DIR/pixel-desk" > "$DESKTOP_FILE"
+  ok "lanzador en el menú: $DESKTOP_FILE"
 fi
+setup_autostart "$BIN_DIR/pixel-desk"
 
-# ── Fin ──────────────────────────────────────────────────────────────────────
-echo
-ok "pixel-desk instalado"
+if can_deb && pkg_installed; then
+  warn "también tienes el paquete pixel-desk (/usr/bin): la versión de $BIN_DIR tiene prioridad si está antes en el PATH"
+fi
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
   *) say "$BIN_DIR no está en tu PATH: añade  export PATH=\"$BIN_DIR:\$PATH\"  a ~/.profile" ;;
 esac
-echo "   pixel-desk              en una ventana"
-echo "   pixel-desk -desktop     como fondo de escritorio"
-echo "   configuración:          $APP_CONFIG  (apps.json, layout.json, weather.json…)"
-if [ -n "$tmp" ]; then
-  echo "   desinstalar:            curl -fsSL $REPO_URL/raw/main/install.sh | bash -s -- --uninstall"
-else
-  echo "   desinstalar:            $src/install.sh --uninstall"
-fi
+src="$from_clone"
+finish "$BIN_DIR/pixel-desk"
