@@ -629,10 +629,18 @@ function pick(ev) {
   return o ? items.find((i) => i.group === o) : null;
 }
 
+// El hover selecciona solo mientras el puntero está encima: al salir del
+// objeto (o de la ventana) se quita. La selección del teclado se queda.
+let hoverSel = false;
+function clearHover() {
+  if (hoverSel) { hoverSel = false; setSelected(null); }
+  document.body.style.cursor = 'default';
+}
 addEventListener('pointermove', (ev) => {
   if (!rooms.onDesk() || panels.isOpen()) return;
-  const it = pick(ev);
-  if (it) setSelected(it);
+  const it = ev.target === canvas ? pick(ev) : null;
+  if (it) { if (it !== selected || hoverSel) { setSelected(it); hoverSel = true; } }
+  else clearHover();
   document.body.style.cursor = it ? 'pointer' : 'default';
   // Paralaje a pasos: delata que hay volumen sin dejar de ser pixel-art.
   const next = BASE_KX + Math.round((ev.clientX / innerWidth - 0.5) * 6) * 0.03;
@@ -640,6 +648,7 @@ addEventListener('pointermove', (ev) => {
 });
 addEventListener('pointerdown', (ev) => { if (ev.button === 0 && rooms.onDesk() && !panels.isOpen() && ev.target === canvas) launch(pick(ev)); });
 addEventListener('contextmenu', (ev) => ev.preventDefault());
+document.documentElement.addEventListener('mouseleave', clearHover);   // el puntero sale de la ventana
 // El lienzo nunca necesita foco: sin esto, el clic que abre un panel se lleva
 // el foco justo después de que el panel lo pone en su campo de texto.
 canvas.addEventListener('mousedown', (ev) => ev.preventDefault());
@@ -669,8 +678,9 @@ addEventListener('keydown', (ev) => {
     return;
   }
   const i = order.indexOf(selected);
-  if (ev.key === 'ArrowRight') setSelected(order[(i + 1) % order.length]);
-  else if (ev.key === 'ArrowLeft') setSelected(order[(i - 1 + order.length) % order.length]);
+  const kb = (it) => { hoverSel = false; setSelected(it); };   // el teclado fija la selección
+  if (ev.key === 'ArrowRight') kb(order[(i + 1) % order.length]);
+  else if (ev.key === 'ArrowLeft') kb(order[i < 0 ? order.length - 1 : (i - 1 + order.length) % order.length]);
   else if (ev.key === 'Enter' || ev.key === ' ') launch(selected);
   else if (/^[1-9]$/.test(ev.key) && order[ev.key - 1]) launch(order[ev.key - 1]);
   else return;
