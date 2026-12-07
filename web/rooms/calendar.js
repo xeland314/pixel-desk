@@ -243,7 +243,7 @@ const el = (tag, cls, text) => {
 export default {
   id: 'calendar',
   label: 'CALENDARIO',
-  hints: [['←↑↓→', 'DÍA'], ['[ ]', 'MES'], ['N', 'NUEVO'], ['ENTER', 'EDITAR'], ['Q', 'QUITAR DÍA'], ['SUPR', 'BORRAR'], ['ALT+↵', 'MARCAR FECHA']],   // además: H/Inicio = hoy, , . = elegir evento; ALT+↵ (con ALT+←↑↓→ y ALT+[ ]) elige fechas en el formulario del modo FECHAS
+  hints: [['←↑↓→', 'DÍA'], ['[ ]', 'MES'], ['N', 'NUEVO'], ['ENTER', 'EDITAR'], ['Q', 'QUITAR'], ['SUPR', 'BORRAR'], ['ALT+↵', 'MARCAR']],   // además: H/Inicio = hoy, , . = elegir evento; ALT+↵ (con ALT+←↑↓→ y ALT+[ ]) elige fechas en el formulario del modo FECHAS
 
   mount(root, ctx) {
     root.innerHTML = `
