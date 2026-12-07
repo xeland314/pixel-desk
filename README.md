@@ -167,7 +167,7 @@ comprueba tu propia máquina y example.com.
 | 🧰 | Cajón de arriba | **bóveda de comandos** (panel) |
 | 🔑 | Cajón de abajo | apagar / cerrar sesión |
 
-Todo se configura en [`config/apps.json`](config/apps.json): un objeto lanza un
+Todo se configura en `~/.config/pixel-desk/apps.json` (si no existe, [`config/apps.json`](config/apps.json)): un objeto lanza un
 programa (`cmd`) o abre un panel (`panel`). La página solo envía un `id`; el
 binario ejecuta únicamente lo que está en esa lista.
 
@@ -191,7 +191,36 @@ o `Alt+1-4` clasifican (incidencia, cambio, consulta, nota), `↑` corrige la
 
 ---
 
-## 🚀 Uso
+## 📦 Instalar
+
+Una línea, sin root (compila e instala en `~/.local`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/xeland314/pixel-desk/main/install.sh | bash
+```
+
+O desde un clon: `./install.sh`. Opciones (tras `bash -s --` si usas `curl`):
+
+| Opción | Qué hace |
+|---|---|
+| `--deps` | instala antes las dependencias (apt, dnf, pacman o zypper; pide sudo) |
+| `--autostart` | lo arranca como fondo de escritorio al iniciar sesión |
+| `--uninstall` | quita binario, script y lanzadores; deja tu configuración y tus datos |
+| `--ref RAMA` | descarga otra rama o etiqueta en vez de `main` |
+
+Necesita Go ≥ 1.24, gcc, pkg-config, GTK 3 (paquete de desarrollo) y
+WebKitGTK 4.1; si falta algo, te dice el comando exacto para tu distro.
+three.js se baja con npm o, sin npm, del registro con su suma sha512
+comprobada. Deja:
+
+| Ruta | Qué es |
+|---|---|
+| `~/.local/bin/pixel-desk` | el binario (lleva `web/` y la configuración de serie dentro) |
+| `~/.config/pixel-desk/*.json` | configuración de ejemplo para editar (nunca se sobrescribe) |
+| `~/.local/share/pixel-desk/scripts/` | el script del tocadiscos |
+| `~/.local/share/applications/pixel-desk.desktop` | entrada en el menú |
+
+## 🚀 Uso (desarrollo)
 
 ```bash
 nvm use            # .nvmrc → node 22.23.4
@@ -211,7 +240,7 @@ npm run stop       # cerrarlo
 | `-px N` | tamaño del píxel: `3` por defecto (640×400 en 1920×1200), `6` grueso, `2` fino |
 | `-software` | sin aceleración por GPU |
 | `-shot f.png` | guarda una captura y sale |
-| `-config ruta` | otra lista de apps |
+| `-config ruta` | otra lista de apps (por defecto `~/.config/pixel-desk/apps.json` y, si no existe, `config/apps.json`) |
 
 Para arrancarlo con la sesión, una entrada en `~/.config/autostart/`:
 
@@ -328,6 +357,7 @@ Convierte las apps instaladas, los tipos de archivo y los dispositivos
 | `~/.config/pixel-desk/weather.json` | coordenadas del clima de la ventana (`latitude`, `longitude`; por defecto Quito) |
 | `~/.config/pixel-desk/calendar.json` | suscripciones ICS |
 | `~/.config/pixel-desk/monitor.json` | pantallas del monitor y servidores remotos |
+| `~/.config/pixel-desk/apps.json` | objetos del escritorio y qué abren |
 | `~/.config/pixel-desk/layout.json` | qué cuartos se ven y en qué orden (`rooms`; se lee al arrancar) |
 
 Se escriben de forma atómica, y si un archivo aparece corrupto se aparta como
@@ -337,6 +367,7 @@ Se escriben de forma atómica, y si un archivo aparece corrupto se aparta como
 <summary><b>Estructura del proyecto</b></summary>
 
 ```
+install.sh          instalador (curl | bash o desde el clon)
 main.go             servidor local + ventana GTK/WebKit + lanzador + portapapeles
 board.go            API del tablero          calendar.go   API del calendario + ICS
 sysinfo.go          monitor (/proc, /sys)    rack.go       comprobaciones del rack

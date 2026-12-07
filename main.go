@@ -252,10 +252,32 @@ func expand(p string) string {
 	return p
 }
 
-func loadApps(path string) ([]App, string) {
+// appsConfigPaths: con -config, solo esa ruta; si no, $PIXEL_DESK_APPS,
+// $XDG_CONFIG_HOME/pixel-desk/apps.json (por defecto ~/.config/…) y
+// ./config/apps.json. Si no hay ninguno, la lista embebida.
+func appsConfigPaths(flagPath string) []string {
+	if flagPath != "" {
+		return []string{flagPath}
+	}
+	var paths []string
+	if p := os.Getenv("PIXEL_DESK_APPS"); p != "" {
+		paths = append(paths, p)
+	}
+	if cfg := os.Getenv("XDG_CONFIG_HOME"); cfg != "" {
+		paths = append(paths, filepath.Join(cfg, "pixel-desk", "apps.json"))
+	} else if home, err := os.UserHomeDir(); err == nil {
+		paths = append(paths, filepath.Join(home, ".config", "pixel-desk", "apps.json"))
+	}
+	return append(paths, filepath.Join("config", "apps.json"))
+}
+
+func loadApps(paths []string) ([]App, string) {
 	data, src := defaultApps, "embebida"
-	if b, err := os.ReadFile(path); err == nil {
-		data, src = b, path
+	for _, p := range paths {
+		if b, err := os.ReadFile(p); err == nil {
+			data, src = b, p
+			break
+		}
 	}
 	var apps []App
 	if err := json.Unmarshal(data, &apps); err != nil {
@@ -290,7 +312,7 @@ func launch(a App) error {
 func main() {
 	desktop := flag.Bool("desktop", false, "ventana tipo escritorio (detrás de todo, pantalla completa)")
 	dev := flag.Bool("dev", false, "servir ./web desde disco en vez de lo embebido (recargar con F5)")
-	config := flag.String("config", "config/apps.json", "ruta a la lista de apps")
+	config := flag.String("config", "", "ruta a la lista de apps (por defecto ~/.config/pixel-desk/apps.json o ./config/apps.json)")
 	width := flag.Int("w", 960, "ancho en modo ventana")
 	height := flag.Int("h", 600, "alto en modo ventana")
 	software := flag.Bool("software", false, "desactivar aceleración por GPU")
@@ -307,7 +329,7 @@ func main() {
 		*theme = t
 	}
 
-	apps, src := loadApps(*config)
+	apps, src := loadApps(appsConfigPaths(*config))
 	rooms, layoutSrc := loadLayout()
 	byID := map[string]App{}
 	for _, a := range apps {
