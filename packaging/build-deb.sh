@@ -107,17 +107,25 @@ doc="$pkg/usr/share/doc/pixel-desk"
 mkdir -p "$doc/examples"
 for f in "$src"/config/*.json; do install -m0644 "$f" "$doc/examples/"; done
 install -m0644 "$src/README.md" "$doc/README.md"
-cat > "$doc/copyright" <<EOF
+{
+  cat <<'EOF'
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: pixel-desk
 Source: https://github.com/xeland314/pixel-desk
 
 Files: *
-Copyright: $(date +%Y) Christopher Villamarín
-License: none
- El proyecto no declara licencia todavía. Se incluye three.js (MIT,
- Copyright 2010-2025 three.js authors) en el binario.
+Copyright: 2026 Christopher Villamarín
+License: Expat
+
+Files: web/vendor/three.*
+Copyright: 2010-2025 three.js authors
+License: Expat
+
+License: Expat
 EOF
+  # Texto de la licencia, en el formato de copyright (líneas vacías → " .").
+  sed -n '/^Permission/,$p' "$src/LICENSE" | sed 's/^$/./; s/^/ /'
+} > "$doc/copyright"
 
 install -Dm0644 /dev/stdin "$pkg/usr/share/applications/pixel-desk.desktop" <<'EOF'
 [Desktop Entry]

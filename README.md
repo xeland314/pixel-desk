@@ -11,6 +11,7 @@ sistema, un calendario y un rack de servidores.
 ![Go](https://img.shields.io/badge/Go-WebKitGTK-f1a449?style=flat-square&labelColor=0b0b0b&logo=go&logoColor=f9e6c6)
 ![three.js](https://img.shields.io/badge/three.js-0.180-f1a449?style=flat-square&labelColor=0b0b0b&logo=threedotjs&logoColor=f9e6c6)
 ![sin Electron](https://img.shields.io/badge/binario-11%20MB%20·%20sin%20Electron-f1a449?style=flat-square&labelColor=0b0b0b)
+![MIT](https://img.shields.io/badge/licencia-MIT-f1a449?style=flat-square&labelColor=0b0b0b)
 
 <img src="docs/img/escena-oscura.png" alt="La escena de pixel-desk en modo oscuro: una mesa con un monitor CRT, libros, un gato naranja con un portátil, un tocadiscos y un caballete" width="100%">
 
@@ -417,6 +418,10 @@ docs/img/           capturas de este README
 - Mientras está abierto tapa el escritorio de pcmanfm-qt (iconos y fondo).
 - Los iconos convertidos derivan de [Papirus](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme)
   (GPL-3.0) y se generan en local; no se incluyen en el repositorio.
+
+## 📄 Licencia
+
+[MIT](LICENSE) © 2026 Christopher Villamarín. Incluye [three.js](https://threejs.org) (MIT).
 
 <div align="center">
 <br>
