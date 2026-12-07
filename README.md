@@ -128,7 +128,9 @@ ejemplo, a través de Tailscale). Allí la tabla de procesos muestra los
 ### 4 · Calendario
 Mes completo (semana desde el lunes, número de semana ISO), agenda del día,
 próximos 7 días, fase lunar y un gato que parpadea. Eventos con hora o de día
-completo, repetición semanal, mensual o anual, y **suscripciones ICS** de solo
+completo, repetición diaria, semanal (con días elegidos), mensual, anual o en
+fechas sueltas, cada N periodos, con fin (nunca, tras N veces o hasta una fecha)
+y días sueltos que se pueden quitar (`Q`), y **suscripciones ICS** de solo
 lectura (por ejemplo, el enlace privado de Google Calendar) en
 `~/.config/pixel-desk/calendar.json`.
 

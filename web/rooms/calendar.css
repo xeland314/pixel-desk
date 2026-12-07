@@ -365,6 +365,8 @@
   padding: calc(var(--u) * 4) 0;
 }
 
+.cal-side.editing .side-sub, .cal-side.editing .side-next { display: none; }
+
 /* Elementos de la agenda */
 .ag {
   --c: var(--cat-orange);
@@ -536,6 +538,82 @@
 .f-actions .cal-btn { flex: 1; font-size: 12px; padding: 0 calc(var(--u) * 2); }
 .f-actions .cal-btn.ok { background: var(--accent); color: var(--ground); }
 .f-actions .cal-btn.del:hover, .f-actions .cal-btn.del.armed { background: var(--sem-bad); color: var(--cat-cream); }
+
+/* Repetición: CADA N, días, fin de la serie, fechas y días quitados */
+.f-opts { display: flex; flex-direction: column; gap: calc(var(--u) * 3); }
+.f-opts:empty { display: none; }
+.f-every { align-items: flex-end; }
+.f-every .f-field.num { flex: none; width: calc(var(--u) * 22); }
+.f-unit { flex: 1; padding-bottom: calc(var(--u) * 2); font-family: var(--font-label); font-weight: 700; font-size: 13px; letter-spacing: 0.1em; color: var(--ink); }
+.f-days { display: flex; gap: calc(var(--u) * 2); }
+.f-dw {
+  all: unset;
+  box-sizing: border-box;
+  flex: 1;
+  text-align: center;
+  padding: calc(var(--u) * 2) 0;
+  background: var(--panel);
+  color: var(--muted);
+  font-family: var(--font-label);
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 0 0 var(--u) var(--line);
+}
+.f-dw:hover { color: var(--ink); }
+.f-dw.on { background: var(--accent); color: var(--ground); box-shadow: 0 0 0 var(--u) var(--accent); }
+.f-dates, .f-skips { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--u) * 2); }
+.f-dates-n { flex: 1; color: var(--accent); }
+.f-hint { font-family: var(--font-label); font-size: 10px; letter-spacing: 0.08em; color: var(--muted); }
+.f-actions .cal-btn.f-mini, .cal-btn.f-mini { flex: none; height: calc(var(--u) * 7); min-width: 0; padding: 0 calc(var(--u) * 3); font-size: 11px; }
+.f-skip {
+  all: unset;
+  box-sizing: border-box;
+  padding: var(--u) calc(var(--u) * 2);
+  background: var(--panel);
+  color: var(--ink);
+  font-family: var(--font-label);
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  box-shadow: 0 0 0 var(--u) var(--line);
+}
+.f-skip:hover { background: var(--sem-bad); color: var(--cat-cream); }
+
+/* Aparición quitada de una serie (se ve en la agenda para poder recuperarla) */
+.ag.gone .ag-title, .ag.gone .ag-time { text-decoration: line-through; color: var(--muted); }
+.ag.gone { opacity: 0.7; }
+.ag-skip {
+  all: unset;
+  box-sizing: border-box;
+  margin-top: calc(var(--u) * 2);
+  padding: var(--u) calc(var(--u) * 2);
+  background: var(--panel);
+  color: var(--muted);
+  font-family: var(--font-label);
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  box-shadow: 0 0 0 var(--u) var(--line);
+}
+.ag-skip:hover { background: var(--accent); color: var(--ground); }
+
+/* Fechas marcadas en la cuadrícula mientras se edita el modo FECHAS */
+.cell.day.mark { box-shadow: inset 0 0 0 calc(var(--u) * 2) var(--accent); background: var(--accent-dim); }
+.cell.day.mark0 { box-shadow: inset 0 0 0 calc(var(--u) * 2) var(--ink); background: var(--accent-dim); }
+.cell.day.mark::after, .cell.day.mark0::after {
+  content: "";
+  position: absolute;
+  right: calc(var(--u) * 3);
+  top: calc(var(--u) * 3);
+  width: calc(var(--u) * 4);
+  height: calc(var(--u) * 4);
+  background: var(--accent);
+}
+.cell.day.mark0::after { background: var(--ink); }
 
 /* Con poca altura (portátiles) las celdas se compactan */
 @media (max-height: 800px) {
