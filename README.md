@@ -142,6 +142,9 @@ aceptan `"keyword"`, igual que los monitores de palabra clave de Uptime Kuma.
 nodo, `R` comprueba ahora, `F` deja solo los que fallan. La lista va en
 `~/.config/pixel-desk/rack.json` (se recarga sola); el ejemplo incluido solo
 comprueba tu propia máquina y example.com.
+Para cambiar el orden, `Shift+↑/↓` sube o baja un nodo y `Shift+←/→` mueve el
+armario; también puedes arrastrar un nodo dentro de su armario. El orden se guarda
+en `~/.local/share/pixel-desk/rack-order.json` (o `$XDG_DATA_HOME`), no en `rack.json`.
 
 <img src="docs/img/cuarto-rack.png" alt="Rack con nodos y LEDs verdes, naranjas y rojos, y panel de detalle" width="100%">
 
@@ -369,6 +372,7 @@ Convierte las apps instaladas, los tipos de archivo y los dispositivos
 | `~/.local/share/pixel-desk/snippets.json` | comandos de la bóveda (se edita a mano) |
 | `~/.local/share/pixel-desk/bitacora.jsonl` | bitácora (solo añadir) y `reportes/` con los Markdown |
 | `~/.config/pixel-desk/rack.json` | servidores del rack (lo escribes tú) |
+| `~/.local/share/pixel-desk/rack-order.json` | orden de racks y nodos que pones desde el cuarto (lo escribe la app) |
 | `~/.config/pixel-desk/weather.json` | coordenadas del clima de la ventana (`latitude`, `longitude`; por defecto Quito) |
 | `~/.config/pixel-desk/calendar.json` | suscripciones ICS |
 | `~/.config/pixel-desk/monitor.json` | pantallas del monitor y servidores remotos |

@@ -202,6 +202,22 @@
     calc(var(--u) * 2) calc(var(--u) * 2) 0 0 var(--accent-dim);
 }
 .rk-unit.sel .rk-name { color: var(--accent); }
+/* Orden con el puntero: la unidad arrastrada sigue al ratón y una raya marca
+   dónde caerá (dentro del mismo armario). */
+.rk-unit { user-select: none; cursor: grab; }
+.rk-unit.dragging { z-index: 2; opacity: 0.7; cursor: grabbing; }
+.rk-unit.drop-before::after,
+.rk-unit.drop-after::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: calc(var(--u) * 2);
+  background: var(--accent);
+  z-index: 3;
+}
+.rk-unit.drop-before::after { top: calc(var(--u) * -1); }
+.rk-unit.drop-after::after { bottom: calc(var(--u) * -1); }
 /* Oreja izquierda: el color del peor estado del nodo. */
 .rk-ear {
   position: absolute;

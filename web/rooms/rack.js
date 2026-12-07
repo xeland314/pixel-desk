@@ -1,7 +1,8 @@
 // Cuarto 5: rack de servidores (monitor de disponibilidad pixel-art).
 //
 // Backend (rack.go): /api/rack/config, /api/rack/status (cada 2 s, solo con el
-// cuarto activo), POST /api/rack/check?node=… y POST /api/rack/ssh?node=….
+// cuarto activo), POST /api/rack/check?node=…, POST /api/rack/ssh?node=… y
+// POST /api/rack/order (orden de racks y nodos, que se guarda aparte de rack.json).
 // El navegador nunca envía hosts ni URLs, solo ids de nodo. Todo el texto se
 // pone con textContent; los colores salen de var(--…) en rack.css.
 
@@ -16,6 +17,8 @@ const POLL_MS = 2000;
 const HIST_UNIT = 24;     // barritas en cada unidad de rack
 const HIST_CHECK = 30;    // barritas por comprobación en el detalle
 const MIN_SLOTS = 14;     // unidades totales mínimas por rack (el resto, huecos)
+const SAVE_MS = 400;      // espera tras el último movimiento antes de guardar el orden
+const DRAG_PX = 5;        // distancia a partir de la cual un pulsado es arrastre
 
 const LV_TEXT = { ok: 'OK', warn: 'AVISO', bad: 'CAÍDO', none: 'SIN COMPROBAR' };
 const RANK = { none: 0, ok: 1, warn: 2, bad: 3 };
@@ -109,7 +112,7 @@ function nodeHist(checks, n) {
 export default {
   id: 'rack',
   label: 'RACK',
-  hints: [['FLECHAS', 'NODO'], ['ENTER', 'COPIAR SSH'], ['R', 'COMPROBAR'], ['F', 'SOLO PROBLEMAS']],
+  hints: [['FLECHAS', 'NODO'], ['SHIFT+FLECHAS', 'ORDENAR'], ['ENTER', 'COPIAR SSH'], ['R', 'COMPROBAR'], ['F', 'SOLO PROBLEMAS']],
 
   mount(root, ctx) {
     let cfg = null;          // { ver, racks: [...] }
@@ -123,6 +126,9 @@ export default {
     let selId = null;
     let units = new Map();   // id → { el, leds, name, group, lat, bars, ear }
     let cabs = [];           // [{ el, body, rack, ids: [] , empty }]
+    let saveTimer = 0;       // guardado del orden con retardo (SAVE_MS)
+    let drag = null;         // arrastre con el puntero: { id, ci, sx, sy, on, to }
+    let justDragged = false; // evita que el clic que cierra un arrastre seleccione
 
     // ── Esqueleto fijo ──
     const wrap = el('div', 'rk-wrap');
@@ -152,6 +158,7 @@ export default {
 
     // ── Construcción de racks y unidades ──
     function build() {
+      endDrag();
       units = new Map();
       cabs = [];
       cableObs.disconnect();
@@ -194,6 +201,8 @@ export default {
           body.appendChild(u);
           units.set(node.id, { el: u, leds: ledEls, lat, bars, node });
           ids.push(node.id);
+          u.addEventListener('pointerdown', (ev) => onUnitDown(ev, node.id));
+          u.addEventListener('click', () => onUnitClick(node.id));
         }
         const empty = el('div', 'rk-allok', 'TODO EN ORDEN');
         empty.hidden = true;
@@ -375,6 +384,134 @@ export default {
       toastTimer = setTimeout(() => { toast.textContent = ''; }, 2200);
     }
 
+    // ── Orden de nodos y racks ──
+    // Los movimientos cambian la config local al momento (DOM y cfg) y el orden
+    // completo se guarda con un retardo. Con el filtro activo no se reordena.
+    const rackOfId = (id) => cabs.findIndex((c) => c.ids.includes(id));
+
+    /** Pasa el nodo de la posición `from` a `to` dentro de su armario (lista completa). */
+    function moveNode(ci, from, to) {
+      const cab = cabs[ci];
+      const [id] = cab.ids.splice(from, 1);
+      cab.ids.splice(to, 0, id);
+      const [node] = cab.rack.nodes.splice(from, 1);
+      cab.rack.nodes.splice(to, 0, node);
+      const next = cab.ids[to + 1];
+      cab.body.insertBefore(units.get(id).el, next ? units.get(next).el : cab.empty);
+      drawCables(cab);
+      paintMore(cab);
+      scheduleSave();
+    }
+
+    /** Pasa el armario `ci` a la posición `to` (cabs y cfg.racks a la vez). */
+    function moveRack(ci, to) {
+      const [cab] = cabs.splice(ci, 1);
+      cabs.splice(to, 0, cab);
+      const [rack] = cfg.racks.splice(ci, 1);
+      cfg.racks.splice(to, 0, rack);
+      racksEl.insertBefore(cab.el, cabs[to + 1] ? cabs[to + 1].el : null);
+      rackIdx = to;
+      scheduleSave();
+    }
+
+    function scheduleSave() {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(saveOrder, SAVE_MS);
+    }
+
+    async function saveOrder() {
+      if (!cfg) return;
+      const body = JSON.stringify({
+        racks: cfg.racks.map((r) => r.id),
+        nodes: Object.fromEntries(cfg.racks.map((r) => [r.id, r.nodes.map((n) => n.id)])),
+      });
+      try {
+        const r = await ctx.api('/api/rack/order', { method: 'POST', body, headers: { 'Content-Type': 'application/json' } });
+        if (r.status !== 204) say('ERROR AL GUARDAR EL ORDEN', 'bad');
+      } catch (err) {
+        say('ERROR AL GUARDAR EL ORDEN', 'bad');
+      }
+    }
+
+    function onUnitClick(id) {
+      if (justDragged) return;
+      const ci = rackOfId(id);
+      if (ci < 0) return;
+      selId = id;
+      rackIdx = ci;
+      paintSel();
+    }
+
+    function onUnitDown(ev, id) {
+      if (ev.button !== 0 || filter) return;
+      endDrag();
+      drag = { id, ci: rackOfId(id), sx: ev.clientX, sy: ev.clientY, on: false, to: -1 };
+      try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch (err) { /* sin captura: sigue sin el puntero fuera */ }
+      window.addEventListener('pointermove', onDragMove);
+      window.addEventListener('pointerup', onDragEnd);
+      window.addEventListener('pointercancel', onDragEnd);
+    }
+
+    /** Destino dentro del mismo armario: la unidad se marca con una línea donde caerá. */
+    function onDragMove(ev) {
+      if (!drag) return;
+      if (filter) { endDrag(); return; }
+      if (!drag.on) {
+        if (Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) < DRAG_PX) return;
+        drag.on = true;
+        units.get(drag.id).el.classList.add('dragging');
+      }
+      const cab = cabs[drag.ci];
+      const from = cab.ids.indexOf(drag.id);
+      const others = cab.ids.filter((id) => id !== drag.id);
+      let k = 0;
+      for (const id of others) {
+        const r = units.get(id).el.getBoundingClientRect();
+        if (r.top + r.height / 2 < ev.clientY) k++;
+      }
+      drag.to = k;
+      units.get(drag.id).el.style.transform = `translateY(${ev.clientY - drag.sy}px)`;
+      clearDropMarks();
+      if (k !== from && others.length) {
+        if (k < others.length) units.get(others[k]).el.classList.add('drop-before');
+        else units.get(others[others.length - 1]).el.classList.add('drop-after');
+      }
+    }
+
+    function onDragEnd(ev) {
+      const d = drag;
+      endDrag();
+      if (!d || !d.on) return;
+      justDragged = true;
+      setTimeout(() => { justDragged = false; }, 0);
+      const from = cabs[d.ci].ids.indexOf(d.id);
+      if (ev.type === 'pointerup' && d.to >= 0 && d.to !== from) moveNode(d.ci, from, d.to);
+      if (ev.type === 'pointerup') {
+        selId = d.id;
+        rackIdx = d.ci;
+        paintSel();
+      }
+    }
+
+    function clearDropMarks() {
+      for (const u of units.values()) u.el.classList.remove('drop-before', 'drop-after');
+    }
+
+    function endDrag() {
+      window.removeEventListener('pointermove', onDragMove);
+      window.removeEventListener('pointerup', onDragEnd);
+      window.removeEventListener('pointercancel', onDragEnd);
+      if (drag) {
+        const u = units.get(drag.id);
+        if (u) {
+          u.el.classList.remove('dragging');
+          u.el.style.transform = '';
+        }
+      }
+      clearDropMarks();
+      drag = null;
+    }
+
     // ── Red ──
     async function loadConfig() {
       try {
@@ -423,6 +560,23 @@ export default {
       key(ev) {
         if (ev.ctrlKey || ev.altKey || ev.metaKey || !cabs.length) return false;
         const k = ev.key;
+        if (ev.shiftKey && k.startsWith('Arrow')) {
+          if (!selId) return true;
+          if (filter) { say('CON EL FILTRO NO SE ORDENA', 'warn'); return true; }
+          const ci = rackOfId(selId);
+          if (k === 'ArrowUp' || k === 'ArrowDown') {
+            const from = cabs[ci].ids.indexOf(selId);
+            const to = from + (k === 'ArrowDown' ? 1 : -1);
+            if (to >= 0 && to < cabs[ci].ids.length) moveNode(ci, from, to);
+            paintSel();
+          } else if (k === 'ArrowLeft' || k === 'ArrowRight') {
+            const to = ci + (k === 'ArrowRight' ? 1 : -1);
+            if (to >= 0 && to < cabs.length) moveRack(ci, to);   // moveRack deja rackIdx en `to`
+            else rackIdx = ci;
+            paintSel();
+          }
+          return true;
+        }
         if (k === 'ArrowUp' || k === 'ArrowDown') {
           const vis = visibleIds(rackIdx);
           if (!vis.length) return true;

@@ -1,11 +1,16 @@
 // Cuarto 5: rack de servidores. Comprueba la disponibilidad de servicios
 // (tcp, http, tls, ping, dns, docker) y la expone al navegador por
-// /api/rack/config, /api/rack/status, /api/rack/check y /api/rack/ssh.
+// /api/rack/config, /api/rack/status, /api/rack/check, /api/rack/ssh y
+// /api/rack/order.
 //
 // Configuración (la escribe el usuario a mano). Se busca, por orden, en:
 // $PIXEL_DESK_RACK, $XDG_CONFIG_HOME/pixel-desk/rack.json (por defecto
 // ~/.config/pixel-desk/rack.json), ./config/rack.json y, si no hay ninguno,
 // el config/rack.json embebido. Se recarga sola si cambia el mtime.
+//
+// Orden: el cuarto permite reordenar racks y nodos (Shift+flechas, arrastrar).
+// Ese orden se guarda en $XDG_DATA_HOME/pixel-desk/rack-order.json, nunca en
+// rack.json, y /api/rack/config lo aplica al servir la config.
 //
 //	{"racks":[{"id":"main","title":"RACK A","nodes":[
 //	  {"id":"web1","name":"web-1","group":"produccion",
@@ -234,6 +239,130 @@ func rackConfigPaths() []string {
 	return append(paths, filepath.Join("config", "rack.json"))
 }
 
+// ── Orden de racks y nodos ─────────────────────────────────────────────────
+
+// rackOrder es el orden que se pone desde la interfaz. Se guarda aparte, en
+// $XDG_DATA_HOME/pixel-desk/rack-order.json: rack.json es del usuario y no se
+// reescribe nunca.
+type rackOrder struct {
+	Racks []string            `json:"racks"`
+	Nodes map[string][]string `json:"nodes"` // id de rack → ids de sus nodos
+}
+
+// rackOrderMu serializa las escrituras de rack-order.json.
+var rackOrderMu sync.Mutex
+
+func rackOrderPath() string {
+	return filepath.Join(dataDir(), "rack-order.json")
+}
+
+// loadRackOrder lee el orden guardado. Sin archivo o inválido: orden vacío
+// (se usa el de rack.json).
+func loadRackOrder() rackOrder {
+	var o rackOrder
+	b, err := os.ReadFile(rackOrderPath())
+	if err != nil {
+		return o
+	}
+	if err := json.Unmarshal(b, &o); err != nil {
+		log.Printf("rack: rack-order.json inválido: %v", err)
+		return rackOrder{}
+	}
+	return o
+}
+
+// ordenaIDs pone primero los ids guardados que existen (en ese orden) y
+// detrás el resto en su orden original. Los guardados que no existen se ignoran.
+func ordenaIDs(actuales, guardados []string) []string {
+	existe := make(map[string]bool, len(actuales))
+	for _, id := range actuales {
+		existe[id] = true
+	}
+	puesto := make(map[string]bool, len(actuales))
+	out := make([]string, 0, len(actuales))
+	for _, id := range guardados {
+		if existe[id] && !puesto[id] {
+			puesto[id] = true
+			out = append(out, id)
+		}
+	}
+	for _, id := range actuales {
+		if !puesto[id] {
+			puesto[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// applyRackOrder devuelve copias de los racks y sus nodos en el orden guardado.
+// No modifica racks.
+func applyRackOrder(racks []RackCfg, o rackOrder) []RackCfg {
+	ids := make([]string, len(racks))
+	byID := make(map[string]RackCfg, len(racks))
+	for i, r := range racks {
+		ids[i] = r.ID
+		byID[r.ID] = r
+	}
+	out := make([]RackCfg, 0, len(racks))
+	for _, id := range ordenaIDs(ids, o.Racks) {
+		r := byID[id]
+		nids := make([]string, len(r.Nodes))
+		nodes := make(map[string]RackNodeCfg, len(r.Nodes))
+		for i, n := range r.Nodes {
+			nids[i] = n.ID
+			nodes[n.ID] = n
+		}
+		sorted := make([]RackNodeCfg, 0, len(r.Nodes))
+		for _, nid := range ordenaIDs(nids, o.Nodes[r.ID]) {
+			sorted = append(sorted, nodes[nid])
+		}
+		r.Nodes = sorted
+		out = append(out, r)
+	}
+	return out
+}
+
+// limpiarOrden deja solo ids que existen en la config actual, sin repetidos y
+// sin espacios sobrantes. Los desconocidos se descartan en silencio: la config
+// pudo cambiar entre que se cargó la vista y se movió el nodo.
+func limpiarOrden(racks []RackCfg, in rackOrder) rackOrder {
+	existeRack := make(map[string]bool, len(racks))
+	nodoRack := map[string]string{} // id de nodo → id de su rack
+	for _, r := range racks {
+		existeRack[r.ID] = true
+		for _, n := range r.Nodes {
+			nodoRack[n.ID] = r.ID
+		}
+	}
+	out := rackOrder{Racks: []string{}, Nodes: map[string][]string{}}
+	puesto := map[string]bool{}
+	for _, id := range in.Racks {
+		id = strings.TrimSpace(id)
+		if existeRack[id] && !puesto[id] {
+			puesto[id] = true
+			out.Racks = append(out.Racks, id)
+		}
+	}
+	// Se recorren los racks de la config (no las claves de in.Nodes) para que el
+	// resultado no dependa del orden de iteración de un mapa.
+	for _, r := range racks {
+		puesto = map[string]bool{}
+		var ns []string
+		for _, id := range in.Nodes[r.ID] {
+			id = strings.TrimSpace(id)
+			if nodoRack[id] == r.ID && !puesto[id] {
+				puesto[id] = true
+				ns = append(ns, id)
+			}
+		}
+		if len(ns) > 0 {
+			out.Nodes[r.ID] = ns
+		}
+	}
+	return out
+}
+
 // ── Estado ─────────────────────────────────────────────────────────────────
 
 type rackHistEntry struct {
@@ -431,10 +560,11 @@ func (s *rackState) status() map[string]any {
 }
 
 func (s *rackState) publicConfig() map[string]any {
+	o := loadRackOrder() // antes del mutex: leer el disco no bloquea las comprobaciones
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	racks := make([]map[string]any, 0, len(s.cfg))
-	for _, r := range s.cfg {
+	for _, r := range applyRackOrder(s.cfg, o) {
 		nodes := make([]map[string]any, 0, len(r.Nodes))
 		for _, n := range r.Nodes {
 			cs := make([]map[string]string, 0, len(n.Checks))
@@ -814,6 +944,36 @@ func init() {
 				return
 			}
 			copyToClipboard("ssh " + n.SSH)
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		mux.HandleFunc("/api/rack/order", authed(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost {
+				http.Error(w, "POST", http.StatusMethodNotAllowed)
+				return
+			}
+			var in rackOrder
+			r.Body = http.MaxBytesReader(w, r.Body, rackMaxBody)
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				http.Error(w, "cuerpo inválido", http.StatusBadRequest)
+				return
+			}
+			rk.reload()
+			rk.mu.Lock()
+			clean := limpiarOrden(rk.cfg, in)
+			rk.mu.Unlock()
+			b, err := json.Marshal(clean)
+			if err != nil {
+				http.Error(w, "error", http.StatusInternalServerError)
+				return
+			}
+			rackOrderMu.Lock()
+			err = writeFileAtomic(rackOrderPath(), b)
+			rackOrderMu.Unlock()
+			if err != nil {
+				log.Printf("rack: no se pudo guardar el orden: %v", err)
+				http.Error(w, "no se pudo guardar", http.StatusInternalServerError)
+				return
+			}
 			w.WriteHeader(http.StatusNoContent)
 		}))
 	})
