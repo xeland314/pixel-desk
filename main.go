@@ -296,7 +296,7 @@ func main() {
 	software := flag.Bool("software", false, "desactivar aceleración por GPU")
 	theme := flag.String("theme", "dark", "tema de la escena: dark o light")
 	px := flag.Int("px", 3, "tamaño de un píxel de escena en pantalla (6 = grueso, 3 = fino, 2 = muy fino)")
-	room := flag.Int("room", 1, "cuarto inicial (1 escritorio, 2 tablero, 3 monitor, 4 calendario, 5 rack)")
+	room := flag.String("room", "1", "cuarto inicial: número en la lista de layout.json (1 = escritorio) o id (board, monitor, calendar, rack)")
 	shot := flag.String("shot", "", "guardar una captura PNG y salir")
 	shotMs := flag.Int("shot-ms", 2500, "espera antes de la captura (ms)")
 	flag.Parse()
@@ -308,6 +308,7 @@ func main() {
 	}
 
 	apps, src := loadApps(*config)
+	rooms, layoutSrc := loadLayout()
 	byID := map[string]App{}
 	for _, a := range apps {
 		byID[a.ID] = a
@@ -395,11 +396,12 @@ func main() {
 	go func() { log.Fatal(http.Serve(ln, mux)) }()
 
 	url := fmt.Sprintf("http://127.0.0.1:%d/?t=%s", ln.Addr().(*net.TCPAddr).Port, token)
-	url += fmt.Sprintf("&px=%d&theme=%s&room=%d", *px, *theme, *room)
+	url += fmt.Sprintf("&px=%d&theme=%s&room=%d", *px, *theme, resolveRoom(*room, rooms))
+	url += "&rooms=" + strings.Join(rooms[1:], ",") // el escritorio va implícito
 	if *desktop {
 		url += "&desktop=1"
 	}
-	log.Printf("pixel-desk · %d apps (config %s) · %s", len(apps), src, url)
+	log.Printf("pixel-desk · %d apps (config %s) · cuartos %v (%s) · %s", len(apps), src, rooms, layoutSrc, url)
 
 	curl := C.CString(url)
 	cshot := C.CString(*shot)

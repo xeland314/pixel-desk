@@ -76,6 +76,15 @@ color que la escena.
 `Tab` / `Shift+Tab` o las pestañas de arriba cambian de cuarto. Cada uno solo
 trabaja (consulta el sistema, la red o el disco) mientras lo estás mirando.
 
+¿Te sobra alguno? En `~/.config/pixel-desk/layout.json` eliges cuáles se ven
+y en qué orden (si no existe, salen todos; ver [`config/layout.json`](config/layout.json)):
+
+```json
+{ "rooms": ["desk", "board", "calendar"] }
+```
+
+El escritorio va siempre el primero. Los cambios se aplican al reiniciar.
+
 ### 2 · Tablero de corcho
 Kanban de tres columnas (por hacer, en progreso, hecho) y una pizarra de
 **información fija**. Notas de papel con chincheta: arrastrar y soltar, doble
@@ -198,7 +207,7 @@ npm run stop       # cerrarlo
 |---|---|
 | `-desktop` | ventana `_NET_WM_WINDOW_TYPE_DESKTOP`: detrás de todo, a pantalla completa |
 | `-theme light` | arranca en modo claro (por defecto `dark`) |
-| `-room N` | arranca en otro cuarto: 1 escritorio, 2 tablero, 3 monitor, 4 calendario, 5 rack |
+| `-room N` | arranca en otro cuarto: su número en la lista activa (1 = escritorio) o su id (`board`, `monitor`, `calendar`, `rack`) |
 | `-px N` | tamaño del píxel: `3` por defecto (640×400 en 1920×1200), `6` grueso, `2` fino |
 | `-software` | sin aceleración por GPU |
 | `-shot f.png` | guarda una captura y sale |
@@ -319,6 +328,7 @@ Convierte las apps instaladas, los tipos de archivo y los dispositivos
 | `~/.config/pixel-desk/weather.json` | coordenadas del clima de la ventana (`latitude`, `longitude`; por defecto Quito) |
 | `~/.config/pixel-desk/calendar.json` | suscripciones ICS |
 | `~/.config/pixel-desk/monitor.json` | pantallas del monitor y servidores remotos |
+| `~/.config/pixel-desk/layout.json` | qué cuartos se ven y en qué orden (`rooms`; se lee al arrancar) |
 
 Se escriben de forma atómica, y si un archivo aparece corrupto se aparta como
 `*.corrupto-<fecha>` en vez de perderse.
@@ -333,7 +343,7 @@ sysinfo.go          monitor (/proc, /sys)    rack.go       comprobaciones del ra
 netdata.go          monitor de otras máquinas vía Netdata
 snippets.go         bóveda de comandos       bitacora.go   bitácora y exportación
 mpris.go            tocadiscos ↔ reproductor por D-Bus
-config/             apps.json, monitor.json, rack.json, calendar.json y weather.json de ejemplo
+config/             apps.json, monitor.json, rack.json, calendar.json, weather.json y layout.json de ejemplo
 web/desk.js         la escena (habitación, objetos, selección, entrada)
 web/cat.js          el gato: poses y rutinas (siesta, estiramiento, panza)
 web/rooms.js        gestor de cuartos        web/rooms/    tablero, monitor, calendario, rack

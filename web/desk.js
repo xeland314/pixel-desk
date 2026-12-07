@@ -747,13 +747,21 @@ function musicStep(s) {
 }
 
 // ── Cuartos ─────────────────────────────────────────────────────────────────
+// ?rooms=board,rack (de layout.json, ver layout.go) elige cuáles y en qué
+// orden; sin el parámetro, todos. El escritorio va siempre el primero.
+const ALL_ROOMS = [board, monitor, calendar, rack];
+const ROOM_IDS = params.has('rooms') ? params.get('rooms').split(',').filter(Boolean) : null;
+const MODULES = ROOM_IDS
+  ? ROOM_IDS.map((id) => ALL_ROOMS.find((r) => r.id === id)).filter(Boolean)
+  : ALL_ROOMS;
+const rackOn = MODULES.includes(rack);
 const rooms = createRooms({
   desk: {
     id: 'desk',
     label: 'ESCRITORIO',
     hints: [['← →', 'MOVER'], ['ENTER', 'ABRIR'], ['1-9', 'DIRECTO', 'hint-direct'], ['ESPACIO , .', 'MÚSICA']],
   },
-  modules: [board, monitor, calendar, rack],
+  modules: MODULES,
   ctxBase: {
     C,
     theme: THEME,
@@ -796,7 +804,7 @@ async function pollSys() {
 }
 function deskPollStep(s) {
   if (!rooms.onDesk()) return;
-  if (s - deskPollAt >= 30 * FPS) { deskPollAt = s; pollRack(); }
+  if (rackOn && s - deskPollAt >= 30 * FPS) { deskPollAt = s; pollRack(); }   // sin cuarto rack, sin alerta en el CRT
   if (s - sysPollAt >= 10 * FPS) { sysPollAt = s; pollSys(); }
 }
 const DAYS = ['DOM', 'LUN', 'MAR', 'MIE', 'JUE', 'VIE', 'SAB'];
