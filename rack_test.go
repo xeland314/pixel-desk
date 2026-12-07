@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -235,5 +236,142 @@ func TestRecargaPorMtime(t *testing.T) {
 func TestPingRechazaHostPeligroso(t *testing.T) {
 	if r := checkPing("--help"); r.Level != "bad" || r.Err != "host inválido" {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// rackOrdenCfg es una config de prueba: r1 con a, b, c y r2 con d.
+func rackOrdenCfg(t *testing.T) []RackCfg {
+	t.Helper()
+	raw := `{"racks":[
+	  {"id":"r1","nodes":[{"id":"a","checks":[]},{"id":"b","checks":[]},{"id":"c","checks":[]}]},
+	  {"id":"r2","nodes":[{"id":"d","checks":[]}]}]}`
+	var f rackFile
+	if err := json.Unmarshal([]byte(raw), &f); err != nil {
+		t.Fatal(err)
+	}
+	return normalizeRack(f)
+}
+
+func idsDe(racks []RackCfg) string {
+	var parts []string
+	for _, r := range racks {
+		var ns []string
+		for _, n := range r.Nodes {
+			ns = append(ns, n.ID)
+		}
+		parts = append(parts, r.ID+":"+strings.Join(ns, ","))
+	}
+	return strings.Join(parts, " ")
+}
+
+func TestAplicarOrden(t *testing.T) {
+	cfg := rackOrdenCfg(t)
+	// "a" pertenece a r1, no a r2; "x" no existe; "zz" es un rack que no existe.
+	o := rackOrder{
+		Racks: []string{"r2", "zz", "r1"},
+		Nodes: map[string][]string{"r1": {"c", "x", "a"}, "r2": {"a"}},
+	}
+	if got, want := idsDe(applyRackOrder(cfg, o)), "r2:d r1:c,a,b"; got != want {
+		t.Fatalf("orden = %q, quiero %q", got, want)
+	}
+	if idsDe(cfg) != "r1:a,b,c r2:d" {
+		t.Fatal("applyRackOrder modificó la config original")
+	}
+	// Un rack que no está en el orden guardado va detrás.
+	if got := idsDe(applyRackOrder(cfg, rackOrder{Racks: []string{"r2"}})); got != "r2:d r1:a,b,c" {
+		t.Fatalf("rack nuevo detrás: %q", got)
+	}
+}
+
+func TestLimpiarOrden(t *testing.T) {
+	cfg := rackOrdenCfg(t)
+	in := rackOrder{
+		Racks: []string{"r2", "r2", " r1 ", "nope"},
+		Nodes: map[string][]string{"r1": {"c", "d", "c", "zz", " a "}, "r2": {"d"}, "fantasma": {"a"}},
+	}
+	out := limpiarOrden(cfg, in)
+	if strings.Join(out.Racks, ",") != "r2,r1" {
+		t.Fatalf("racks = %v", out.Racks)
+	}
+	if strings.Join(out.Nodes["r1"], ",") != "c,a" {
+		t.Fatalf("nodos de r1 = %v", out.Nodes["r1"])
+	}
+	if strings.Join(out.Nodes["r2"], ",") != "d" {
+		t.Fatalf("nodos de r2 = %v", out.Nodes["r2"])
+	}
+	if _, ok := out.Nodes["fantasma"]; ok {
+		t.Fatal("un rack desconocido no debe guardarse")
+	}
+}
+
+func TestOrdenPOST(t *testing.T) {
+	dir := t.TempDir()
+	rackPath := filepath.Join(dir, "rack.json")
+	raw := `{"racks":[
+	  {"id":"r1","nodes":[{"id":"a","checks":[]},{"id":"b","checks":[]},{"id":"c","checks":[]}]},
+	  {"id":"r2","nodes":[{"id":"d","checks":[]}]}]}`
+	if err := os.WriteFile(rackPath, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PIXEL_DESK_RACK", rackPath)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "share"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+
+	mux := http.NewServeMux()
+	for _, add := range extraRoutes {
+		add(mux, func(h http.HandlerFunc) http.HandlerFunc { return h })
+	}
+	post := func(body string) int {
+		req := httptest.NewRequest(http.MethodPost, "/api/rack/order", strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	config := func() string {
+		req := httptest.NewRequest(http.MethodGet, "/api/rack/config", nil)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		var pub struct {
+			Racks []struct {
+				ID    string `json:"id"`
+				Nodes []struct {
+					ID string `json:"id"`
+				} `json:"nodes"`
+			} `json:"racks"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &pub); err != nil {
+			t.Fatal(err)
+		}
+		var parts []string
+		for _, r := range pub.Racks {
+			var ns []string
+			for _, n := range r.Nodes {
+				ns = append(ns, n.ID)
+			}
+			parts = append(parts, r.ID+":"+strings.Join(ns, ","))
+		}
+		return strings.Join(parts, " ")
+	}
+
+	if code := post(`{"racks":["r2","r1"],"nodes":{"r1":["c","fantasma","a"],"r2":["d"]}}`); code != http.StatusNoContent {
+		t.Fatalf("POST válido: %d", code)
+	}
+	if got := config(); got != "r2:d r1:c,a,b" {
+		t.Fatalf("config tras POST = %q", got)
+	}
+	// Guardar otra vez lo mismo no cambia el resultado.
+	first := config()
+	post(`{"racks":["r2","r1"],"nodes":{"r1":["c","a","b"],"r2":["d"]}}`)
+	if config() != first {
+		t.Fatal("el orden no es estable tras guardar de nuevo")
+	}
+	if b, _ := os.ReadFile(rackPath); string(b) != raw {
+		t.Fatal("rack.json no debe reescribirse")
+	}
+	if code := post(`{"racks":["` + strings.Repeat("x", 70<<10) + `"]}`); code != http.StatusBadRequest {
+		t.Fatalf("cuerpo demasiado grande: %d", code)
+	}
+	if code := post(`{roto`); code != http.StatusBadRequest {
+		t.Fatalf("JSON inválido: %d", code)
 	}
 }
