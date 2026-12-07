@@ -129,6 +129,17 @@
 }
 .rk-cab-body::-webkit-scrollbar { display: none; }
 
+/* Cables de parche: canvas dentro del contenido desplazable (suben con las
+   unidades), sin eventos de puntero para no bloquear clics. */
+.rk-cables {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  z-index: 1;
+  pointer-events: none;
+}
+
 /* Aviso de unidades fuera de vista (arriba / abajo). */
 .rk-cab { position: relative; }
 .rk-more {
@@ -314,6 +325,19 @@
 .rk-led.lv-warn b { background: var(--accent); opacity: 1; animation: rk-blink 1.6s steps(1) infinite; }
 .rk-led.lv-bad b { background: var(--sem-bad); opacity: 1; animation: rk-blink 0.8s steps(1) infinite; }
 .rk-led.act b { animation: rk-act 0.3s steps(1) infinite; }
+/* Halo: un anillo de 1 unidad en el color del LED, atenuado; sin blur. */
+.rk-led.lv-ok::before,
+.rk-led.lv-warn::before,
+.rk-led.lv-bad::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--u) * -1);
+  opacity: 0.35;
+  pointer-events: none;
+}
+.rk-led.lv-ok::before { box-shadow: inset 0 0 0 var(--u) var(--sem-ok); }
+.rk-led.lv-warn::before { box-shadow: inset 0 0 0 var(--u) var(--accent); }
+.rk-led.lv-bad::before { box-shadow: inset 0 0 0 var(--u) var(--sem-bad); }
 @keyframes rk-blink { 0% { opacity: 1; } 50% { opacity: 0.12; } }
 @keyframes rk-act { 0% { opacity: 1; } 50% { opacity: 0.3; } }
 

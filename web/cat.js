@@ -17,6 +17,7 @@
 // Depuración: ?cat=nap|belly|night (rutina inmediata; night simula la noche)
 // o ?cat=pose:<nombre> para congelar una pose (sit, stand, curl, belly, bow…).
 import * as THREE from './vendor/three.module.js';
+import { LAYER_FX } from './scene/lighting.js';
 
 const TAU = Math.PI * 2;
 const NAP_MS = 8 * 60 * 1000;
@@ -192,6 +193,7 @@ export function buildCat(parent, C) {
   const zs = [5, 4].map((s) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), new THREE.MeshBasicMaterial({ map: zt, transparent: true, alphaTest: 0.5 }));
     m.visible = false;
+    m.layers.set(LAYER_FX);           // fuera de la máscara del contorno
     parent.add(m);
     return m;
   });
@@ -232,7 +234,7 @@ export function buildCat(parent, C) {
     tip.position.set(P.tbl, 2.4, 0);
     tip.rotation.set(P.tix, 0, P.tiz + fx.wag);
 
-    head.position.set(P.hx, P.hy, P.hz);
+    head.position.set(P.hx, P.hy + (fx.headY || 0), P.hz);
     head.rotation.set(P.hrx, P.hry, P.hrz);
     ears.forEach(({ e, side }, i) => {
       const v = Math.min(1, Math.max(0, (i ? P.earR : P.earL) + fx.ear[i]));
@@ -325,7 +327,9 @@ export function buildCat(parent, C) {
   let peekK = -1;
   const WAG = [0, -0.16, -0.32, -0.16, 0, 0.12, 0.24, 0.12];
 
-  return (step) => {
+  // Con música sonando, sentado mueve la cabeza al compás (setMusic lo activa).
+  let musicOn = false;
+  const tick = (step) => {
     const now = Date.now();
     const fx = { bob: 0, breath: 0, wag: 0, ear: [0, 0], eye: [0, 0], gait: {}, z: -1 };
     if (frozen) { apply(frozen, fx); return; }
@@ -347,6 +351,7 @@ export function buildCat(parent, C) {
     }
     if (mode === 'sit') {
       fx.wag = WAG[(step >> 1) % WAG.length];
+      if (musicOn) fx.headY = (step >> 2) % 2 ? -1 : 0;
     } else if (mode === 'walk') {
       const s = step % 2 ? 0.22 : -0.22;            // pasitos cortos
       fx.gait = { fl: s, br: s, fr: -s, bl: -s };
@@ -376,4 +381,6 @@ export function buildCat(parent, C) {
     }
     apply(cur, fx);
   };
+  tick.setMusic = (on) => { musicOn = !!on; };
+  return tick;
 }

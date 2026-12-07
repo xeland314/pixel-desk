@@ -28,8 +28,8 @@
 // Estilos: usar var(--panel), var(--ink), var(--accent)… (cambian solos con
 // el tema) y las clases .px-panel / .px-title de desk.css.
 
-const STEP_MS = 60;     // la transición va a saltos, como el resto
-const SLIDE = [0.25, 0.5, 0.75, 1];
+const STEP_MS = 125;    // un paso de animación (8 por s): la cámara salta, no desliza
+const SLIDE = [0.2, 0.4, 0.6, 0.8];   // 4 saltos; el quinto, el aterrizaje, llega a los 0,5 s
 
 export function createRooms({ desk, modules, ctxBase, onChange }) {
   const rooms = [desk, ...modules];
@@ -96,15 +96,21 @@ export function createRooms({ desk, modules, ctxBase, onChange }) {
     busy = true;
     const from = rooms[index];
     const to = rooms[next];
-    const dir = next > index ? 1 : -1;
+    const dir = next > index ? 1 : -1;     // más alto: el contenido se va a la izquierda
     from.api.leave();
+    onChange(index);                        // el escritorio, si entra o sale, se repinta
     to.section.hidden = false;
     let i = 0;
-    const tick = () => {
-      const t = SLIDE[i];
+    const pose = (t) => {
       from.section.style.transform = `translateX(${-dir * t * 100}%)`;
       to.section.style.transform = `translateX(${dir * (1 - t) * 100}%)`;
-      if (++i < SLIDE.length) { setTimeout(tick, STEP_MS); return; }
+    };
+    const tick = () => {
+      if (i < SLIDE.length) {
+        pose(SLIDE[i++]);
+        setTimeout(tick, STEP_MS);
+        return;
+      }
       from.section.hidden = true;
       from.section.style.transform = '';
       to.section.style.transform = '';
@@ -116,8 +122,7 @@ export function createRooms({ desk, modules, ctxBase, onChange }) {
       onChange(index);
       if (pending !== null) { const p = pending; pending = null; go(p); }
     };
-    to.section.style.transform = `translateX(${dir * 100}%)`;
-    setTimeout(tick, STEP_MS);
+    tick();
   }
 
   const editing = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
@@ -143,6 +148,7 @@ export function createRooms({ desk, modules, ctxBase, onChange }) {
         go(base + (ev.shiftKey ? -1 : 1));
         return true;
       }
+      if (busy) return true;     // en pleno desplazamiento nadie recibe teclas
       if (index !== 0 && rooms[index].api.key(ev)) return true;
       return false;
     },

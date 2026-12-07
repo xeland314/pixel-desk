@@ -1,0 +1,4 @@
+{
+  "_nota": "Cuartos visibles y su orden. Copia este archivo a ~/.config/pixel-desk/layout.json y quita los que no quieras (reinicia pixel-desk para aplicarlo). El escritorio (desk) va siempre el primero. Ids: desk, board, monitor, calendar, rack.",
+  "rooms": ["desk", "board", "monitor", "calendar", "rack"]
+}

@@ -11,6 +11,7 @@ sistema, un calendario y un rack de servidores.
 ![Go](https://img.shields.io/badge/Go-WebKitGTK-f1a449?style=flat-square&labelColor=0b0b0b&logo=go&logoColor=f9e6c6)
 ![three.js](https://img.shields.io/badge/three.js-0.180-f1a449?style=flat-square&labelColor=0b0b0b&logo=threedotjs&logoColor=f9e6c6)
 ![sin Electron](https://img.shields.io/badge/binario-11%20MB%20·%20sin%20Electron-f1a449?style=flat-square&labelColor=0b0b0b)
+![MIT](https://img.shields.io/badge/licencia-MIT-f1a449?style=flat-square&labelColor=0b0b0b)
 
 <img src="docs/img/escena-oscura.png" alt="La escena de pixel-desk en modo oscuro: una mesa con un monitor CRT, libros, un gato naranja con un portátil, un tocadiscos y un caballete" width="100%">
 
@@ -29,7 +30,8 @@ sistema, un calendario y un rack de servidores.
 ### Una habitación que lanza apps
 Pasa el ratón (o usa `← →`) y el objeto salta con su etiqueta. Clic o `Enter`
 lo abre. El monitor CRT marca la hora, el cielo de la ventana sigue el día y
-los cajones se deslizan hacia fuera.
+el clima real (lluvia, niebla, tormenta, nublado, nieve y rayos de sol; Open-Meteo,
+sin clave, ubicación en `weather.json`) y los cajones se deslizan hacia fuera.
 
 ### Un gato de verdad (bueno, de cajas)
 La mascota de la marca, en 3D con la paleta del sprite original, todo a 8 pasos
@@ -74,6 +76,15 @@ color que la escena.
 
 `Tab` / `Shift+Tab` o las pestañas de arriba cambian de cuarto. Cada uno solo
 trabaja (consulta el sistema, la red o el disco) mientras lo estás mirando.
+
+¿Te sobra alguno? En `~/.config/pixel-desk/layout.json` eliges cuáles se ven
+y en qué orden (si no existe, salen todos; ver [`config/layout.json`](config/layout.json)):
+
+```json
+{ "rooms": ["desk", "board", "calendar"] }
+```
+
+El escritorio va siempre el primero. Los cambios se aplican al reiniciar.
 
 ### 2 · Tablero de corcho
 Kanban de tres columnas (por hacer, en progreso, hecho) y una pizarra de
@@ -157,7 +168,7 @@ comprueba tu propia máquina y example.com.
 | 🧰 | Cajón de arriba | **bóveda de comandos** (panel) |
 | 🔑 | Cajón de abajo | apagar / cerrar sesión |
 
-Todo se configura en [`config/apps.json`](config/apps.json): un objeto lanza un
+Todo se configura en `~/.config/pixel-desk/apps.json` (si no existe, [`config/apps.json`](config/apps.json)): un objeto lanza un
 programa (`cmd`) o abre un panel (`panel`). La página solo envía un `id`; el
 binario ejecuta únicamente lo que está en esa lista.
 
@@ -181,7 +192,48 @@ o `Alt+1-4` clasifican (incidencia, cambio, consulta, nota), `↑` corrige la
 
 ---
 
-## 🚀 Uso
+## 📦 Instalar
+
+En Debian 12+ o Ubuntu 24.04+, baja el `.deb` de
+[Releases](https://github.com/xeland314/pixel-desk/releases) e instálalo
+(apt pone las dependencias):
+
+```bash
+sudo apt install ./pixel-desk_*_amd64.deb
+mkdir -p ~/.config/pixel-desk && cp -n /usr/share/doc/pixel-desk/examples/*.json ~/.config/pixel-desk/
+```
+
+Para construirlo tú: `packaging/build-deb.sh --docker` (lo deja en `dist/`;
+compila dentro de Debian 12 para que sirva también en sistemas más viejos).
+
+En cualquier distro, una línea sin root (compila e instala en `~/.local`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/xeland314/pixel-desk/main/install.sh | bash
+```
+
+O desde un clon: `./install.sh`. Opciones (tras `bash -s --` si usas `curl`):
+
+| Opción | Qué hace |
+|---|---|
+| `--deps` | instala antes las dependencias (apt, dnf, pacman o zypper; pide sudo) |
+| `--autostart` | lo arranca como fondo de escritorio al iniciar sesión |
+| `--uninstall` | quita binario, script y lanzadores; deja tu configuración y tus datos |
+| `--ref RAMA` | descarga otra rama o etiqueta en vez de `main` |
+
+Necesita Go ≥ 1.24, gcc, pkg-config, GTK 3 (paquete de desarrollo) y
+WebKitGTK 4.1; si falta algo, te dice el comando exacto para tu distro.
+three.js se baja con npm o, sin npm, del registro con su suma sha512
+comprobada. Deja:
+
+| Ruta | Qué es |
+|---|---|
+| `~/.local/bin/pixel-desk` | el binario (lleva `web/` y la configuración de serie dentro) |
+| `~/.config/pixel-desk/*.json` | configuración de ejemplo para editar (nunca se sobrescribe) |
+| `~/.local/share/pixel-desk/scripts/` | el script del tocadiscos |
+| `~/.local/share/applications/pixel-desk.desktop` | entrada en el menú |
+
+## 🚀 Uso (desarrollo)
 
 ```bash
 nvm use            # .nvmrc → node 22.23.4
@@ -197,11 +249,11 @@ npm run stop       # cerrarlo
 |---|---|
 | `-desktop` | ventana `_NET_WM_WINDOW_TYPE_DESKTOP`: detrás de todo, a pantalla completa |
 | `-theme light` | arranca en modo claro (por defecto `dark`) |
-| `-room N` | arranca en otro cuarto: 1 escritorio, 2 tablero, 3 monitor, 4 calendario, 5 rack |
+| `-room N` | arranca en otro cuarto: su número en la lista activa (1 = escritorio) o su id (`board`, `monitor`, `calendar`, `rack`) |
 | `-px N` | tamaño del píxel: `3` por defecto (640×400 en 1920×1200), `6` grueso, `2` fino |
 | `-software` | sin aceleración por GPU |
 | `-shot f.png` | guarda una captura y sale |
-| `-config ruta` | otra lista de apps |
+| `-config ruta` | otra lista de apps (por defecto `~/.config/pixel-desk/apps.json` y, si no existe, `config/apps.json`) |
 
 Para arrancarlo con la sesión, una entrada en `~/.config/autostart/`:
 
@@ -237,7 +289,7 @@ marcos de las ventanas pasan a claro u oscuro en vivo. pixel-desk recuerda la
 
 | Pieza | Resultado |
 |---|---|
-| **xfwm4** `PixelDesk` | marcos de 3 px, esquinas escalonadas, botones con glifos 5×5; naranja la activa, gris las demás |
+| **xfwm4** `PixelDesk` | marcos de 3 px, esquinas escalonadas, botones con glifos 5×5; naranja la activa, gris las demás. Sin sombras blandas del compositor (se restauran con `revert`) |
 | **LXQt** `pixel-desk` | panel negro con línea de acento, nada redondeado, paleta Qt a juego, fuente Silkscreen |
 | **Menú** | el colibrí de LXQt que trae Debian, redibujado en 12×12 |
 | **rofi** | marco de 3 px, selección en bloque, fuente VT323, iconos pixel-art |
@@ -315,8 +367,11 @@ Convierte las apps instaladas, los tipos de archivo y los dispositivos
 | `~/.local/share/pixel-desk/snippets.json` | comandos de la bóveda (se edita a mano) |
 | `~/.local/share/pixel-desk/bitacora.jsonl` | bitácora (solo añadir) y `reportes/` con los Markdown |
 | `~/.config/pixel-desk/rack.json` | servidores del rack (lo escribes tú) |
+| `~/.config/pixel-desk/weather.json` | coordenadas del clima de la ventana (`latitude`, `longitude`; por defecto Quito) |
 | `~/.config/pixel-desk/calendar.json` | suscripciones ICS |
 | `~/.config/pixel-desk/monitor.json` | pantallas del monitor y servidores remotos |
+| `~/.config/pixel-desk/apps.json` | objetos del escritorio y qué abren |
+| `~/.config/pixel-desk/layout.json` | qué cuartos se ven y en qué orden (`rooms`; se lee al arrancar) |
 
 Se escriben de forma atómica, y si un archivo aparece corrupto se aparta como
 `*.corrupto-<fecha>` en vez de perderse.
@@ -325,13 +380,15 @@ Se escriben de forma atómica, y si un archivo aparece corrupto se aparta como
 <summary><b>Estructura del proyecto</b></summary>
 
 ```
+install.sh          instalador (curl | bash o desde el clon)
+packaging/          build-deb.sh: paquete .deb (lo publica .github/workflows/deb.yml)
 main.go             servidor local + ventana GTK/WebKit + lanzador + portapapeles
 board.go            API del tablero          calendar.go   API del calendario + ICS
 sysinfo.go          monitor (/proc, /sys)    rack.go       comprobaciones del rack
 netdata.go          monitor de otras máquinas vía Netdata
 snippets.go         bóveda de comandos       bitacora.go   bitácora y exportación
 mpris.go            tocadiscos ↔ reproductor por D-Bus
-config/             apps.json, monitor.json, rack.json y calendar.json de ejemplo
+config/             apps.json, monitor.json, rack.json, calendar.json, weather.json y layout.json de ejemplo
 web/desk.js         la escena (habitación, objetos, selección, entrada)
 web/cat.js          el gato: poses y rutinas (siesta, estiramiento, panza)
 web/rooms.js        gestor de cuartos        web/rooms/    tablero, monitor, calendario, rack
@@ -361,6 +418,10 @@ docs/img/           capturas de este README
 - Mientras está abierto tapa el escritorio de pcmanfm-qt (iconos y fondo).
 - Los iconos convertidos derivan de [Papirus](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme)
   (GPL-3.0) y se generan en local; no se incluyen en el repositorio.
+
+## 📄 Licencia
+
+[MIT](LICENSE) © 2026 Christopher Villamarín. Incluye [three.js](https://threejs.org) (MIT).
 
 <div align="center">
 <br>

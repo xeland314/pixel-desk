@@ -11,7 +11,10 @@ import monitor from './rooms/monitor.js';
 import calendar from './rooms/calendar.js';
 import rack from './rooms/rack.js';
 import { createPanels } from './panels.js';
+import { WEATHER_CATS, POLL_MS, isAnimated, drawClouds, drawWeather, nextFlash, createGodRays } from './scene/weather.js';
 import { buildCat } from './cat.js';
+import { createLighting, LAYER_FX } from './scene/lighting.js';
+import { createPostFx } from './scene/postfx.js';
 import snippetsPanel from './panels/snippets.js';
 import logPanel from './panels/log.js';
 
@@ -127,6 +130,7 @@ const MOOD = THEME === 'light'
 
 ambient.intensity = Math.PI * MOOD.ambient;
 sun.intensity = Math.PI * MOOD.sun;
+camera.layers.enable(LAYER_FX);   // planos de luz translúcidos (fuera de la máscara de contorno)
 
 // Fuente 3×5 para lo que se escribe dentro de la escena.
 const GLYPH = {
@@ -159,6 +163,7 @@ function gridTexture(fill, line) {
   wallTex.repeat.set(480 / 8, 240 / 8);
   const wall = new THREE.Mesh(new THREE.PlaneGeometry(480, 240), new THREE.MeshBasicMaterial({ map: wallTex }));
   wall.position.set(0, 58, -46);
+  wall.userData.backdrop = true;
   world.add(wall);
 
   const floorTex = gridTexture(C.panel2, C.line);
@@ -166,6 +171,7 @@ function gridTexture(fill, line) {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(480, 240), new THREE.MeshBasicMaterial({ map: floorTex }));
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(0, -62, 74);
+  floor.userData.backdrop = true;
   world.add(floor);
 
   // Zócalo naranja: la línea de acento de la marca.
@@ -207,6 +213,8 @@ item('files', -84, 56, -34, (g) => {
 });
 
 // Terminal: monitor CRT con reloj.
+let termRedraw = null, mugSetHot = () => {};
+let rackAlert = '';      // '' | 'warn' | 'bad' (resumen del rack, ver rack_summary.go)
 item('terminal', -92, 0, -4, (g) => {
   box(g, 24, 4, 22, C.gray, 0, 0, 0);
   box(g, 42, 32, 30, C.charcoal, 0, 4, 0);
@@ -218,6 +226,11 @@ item('terminal', -92, 0, -4, (g) => {
     c.fillStyle = C.sage; c.fillRect(7, 3, 12, 1); c.fillRect(7, 5, 7, 1);
     text35(c, `${pad(now.getHours())}:${pad(now.getMinutes())}`, 6, 9, C.ok);
     if (now.getSeconds() % 2 === 0) text35(c, '_', 25, 13, C.orange);
+    // Alerta del rack: "!" parpadeante a 1 Hz (rojo si hay caídos, naranja si solo avisos).
+    if (rackAlert && now.getSeconds() % 2 === 0) {
+      c.fillStyle = rackAlert === 'bad' ? C.bad : C.orange;
+      c.fillRect(26, 1, 2, 3); c.fillRect(26, 5, 2, 1);
+    }
     c.fillStyle = C.screen2; c.fillRect(0, 16, w, 1);
     text35(c, '>', 2, 16, C.alt);
   });
@@ -228,7 +241,32 @@ item('terminal', -92, 0, -4, (g) => {
     if (now.getSeconds() !== lastSec) { lastSec = now.getSeconds(); term.redraw(); return true; }
     return false;
   });
+  termRedraw = term.redraw;
 });
+
+// Taza de café (decorativa, no es lanzador): vapor si la CPU anda caliente.
+{
+  const mug = new THREE.Group();
+  mug.position.set(84, 0, 26);
+  box(mug, 7, 8, 7, C.cream, 0, 0, 0);
+  box(mug, 7.2, 2, 7.2, C.rust, 0, 3, 0);              // franja
+  box(mug, 5, 0.4, 5, C.brown, 0, 8, 0);               // café
+  box(mug, 2, 5, 1.5, C.cream, 4.5, 1.5, 0);           // asa
+  const wisps = [];
+  for (let i = 0; i < 3; i++) wisps.push(box(mug, 1.6, 1.6, 1.6, C.cream, 0, 0, 0));
+  const FR = [[[-1.5, 10], [1, 13], [-1, 16]], [[1, 11], [-1.5, 14], [1, 17]], [[0, 10.5], [1.5, 13.5], [-0.5, 16.5]]];
+  const setFrame = (f) => wisps.forEach((w, i) => { w.visible = f >= 0; if (f >= 0) w.position.set(FR[f][i][0], FR[f][i][1] + 0.8, 0.5); });
+  setFrame(-1);
+  world.add(mug);
+  let hot = false, cur = -2;
+  tickers.push((step) => {
+    const f = hot ? ((step >> 1) % 3) : -1;
+    if (f === cur) return false;
+    cur = f; setFrame(f);
+    return true;
+  });
+  mugSetHot = (v) => { hot = v; };
+}
 
 // Código: pila de libros con los colores del resaltado de sintaxis.
 item('code', -42, 0, 4, (g) => {
@@ -266,7 +304,9 @@ item('launcher', 2, 0, 20, (g) => {
   return { tick: buildCat(g, C) };
 });
 
-// Música: tocadiscos; el disco gira a pasos.
+// Música: tocadiscos; el disco gira a pasos, el brazo baja sobre el disco y
+// suben notas mientras suena; la carátula se apoya detrás.
+const turntable = { setArt: () => {} };
 item('music', 46, 0, 0, (g) => {
   box(g, 42, 8, 34, C.charcoal, 0, 0, 0);
   box(g, 42, 2, 34, C.gray, 0, 8, 0);
@@ -280,12 +320,79 @@ item('music', 46, 0, 0, (g) => {
   disc.add(lab);
   box(disc, 2, 0.6, 7, C.cream, 0, 2.1, 8);           // brillo: deja ver el giro
   g.add(disc);
-  const arm = box(g, 2, 2, 20, C.sage, 15, 11, -2);
-  arm.rotation.y = 0.35;
+  // Brazo: pivota sobre su base; reposo fuera del disco, puesto sobre el surco.
+  const arm = new THREE.Group();
+  arm.position.set(16, 11, -12);
+  box(arm, 2, 2, 20, C.sage, 0, 0, 0).position.z = 10;
+  box(arm, 3, 1, 4, C.cream, 0, -0.6, 0).position.z = 21;   // cabezal
+  g.add(arm);
   box(g, 4, 5, 4, C.sand, 16, 10, -12);
   box(g, 2, 2, 1, C.ok, -16, 3, 17.2);
-  // El disco gira mientras suena (o si no se sabe: aún no se ha consultado).
-  return { tick: (step) => { if (!music || music.status === 'Playing') disc.rotation.y = -(step % 16) * (Math.PI / 8); } };
+  const ARM = [0.35, 0.05, -0.25, -0.5];             // pasos de reposo a puesto
+  let armK = 0;
+  arm.rotation.y = ARM[0];
+
+  // Notas: sprites 1 bit (♪ ♫) que suben unos píxeles y desaparecen.
+  const NOTE = [
+    ['00110', '00101', '00100', '00100', '11100', '11100', '00000'],
+    ['01111', '01111', '01001', '01001', '11011', '11011', '00000'],
+  ];
+  const noteTex = NOTE.map((rows, i) => pixelTexture(5, 7, (c) => {
+    c.fillStyle = i ? C.orange : C.cream;
+    rows.forEach((r, y) => [...r].forEach((v, x) => { if (v === '1') c.fillRect(x, y, 1, 1); }));
+  }).t);
+  const notes = [0, 1, 2].map(() => {
+    const m = screen(g, 5, 7, noteTex[0], 0, 0, 18);
+    m.material.transparent = true;
+    m.layers.set(LAYER_FX);           // fuera de la máscara del contorno
+    m.visible = false;
+    return { m, age: -1, x: 0 };
+  });
+  let nextNote = 0;
+
+  // Carátula 24×24 apoyada contra la parte trasera del tocadiscos.
+  const sleeve = new THREE.Group();
+  sleeve.position.set(-6, 0, -21);
+  sleeve.rotation.x = 0.12;
+  box(sleeve, 26, 26, 1.2, C.cream, 0, 0, 0);
+  const art = pixelTexture(24, 24, () => {});
+  screen(sleeve, 24, 24, art.t, 0, 13, 0.62);
+  sleeve.visible = false;
+  g.add(sleeve);
+  turntable.setArt = (img) => {
+    const c = art.t.image.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    c.clearRect(0, 0, 24, 24);
+    c.drawImage(img, 0, 0, 24, 24);
+    art.t.needsUpdate = true;
+  };
+
+  return {
+    tick: (step) => {
+      const playing = !!music && music.status === 'Playing';
+      // El disco gira mientras suena (o si no se sabe: aún no se ha consultado).
+      if (!music || playing) disc.rotation.y = -(step % 16) * (Math.PI / 8);
+      armK += playing ? (armK < 3 ? 1 : 0) : (armK > 0 ? -1 : 0);
+      arm.rotation.y = ARM[armK];
+      sleeve.visible = !!(music && music.art);
+      if (playing && armK === 3 && step >= nextNote) {
+        const n = notes.find((q) => q.age < 0);
+        if (n) {
+          n.age = 0;
+          n.x = 8 + Math.floor(Math.random() * 14);   // a la derecha de la carátula
+          n.m.material.map = noteTex[Math.floor(Math.random() * 2)];
+          n.m.material.needsUpdate = true;
+        }
+        nextNote = step + 8 + Math.floor(Math.random() * 9);
+      }
+      for (const n of notes) {
+        if (n.age < 0) { n.m.visible = false; continue; }
+        n.m.visible = n.age < 10 && (n.age < 7 || n.age % 2 === 0);  // parpadea al irse
+        n.m.position.set(n.x + (n.age % 4 < 2 ? 0 : 1), 16 + n.age * 2, 18);
+        if (++n.age > 10) n.age = -1;
+      }
+    },
+  };
 });
 
 // Slides: caballete con una diapositiva (lanza slides.c).
@@ -345,22 +452,33 @@ item('leave', 88, -37, 34, (g) => {
 // Web: ventana de navegador colgada en la pared; el cielo sigue la hora.
 item('browser', 30, 40, -44, (g) => {
   box(g, 58, 42, 3, C.gray, 0, 0, 0);
+  // Clima real: /api/weather cada 15 min (solo se pide; se redibuja si cambia).
+  // Depuración: ?weather=rain|fog|storm|cloudy|clear|snow fuerza la categoría.
+  const forced = WEATHER_CATS.includes(params.get('weather')) ? params.get('weather') : '';
+  let cat = forced || 'clear';
+  let wstep = 0;
+  let flash = 0;
   const sky = pixelTexture(52, 36, (c, w, h) => {
     const hr = new Date().getHours();
     const night = hr < 6 || hr >= 19;
     const dusk = hr === 6 || hr === 18;
+    const clear = cat === 'clear';
     c.fillStyle = night ? MOOD.night : dusk ? C.rust : C.alt;
     c.fillRect(0, 0, w, h);
-    if (night) {
+    if (night && clear) {
       c.fillStyle = C.cream;
       for (const [x, y] of [[6, 12], [15, 20], [24, 10], [44, 24], [31, 26], [10, 28], [47, 12]]) c.fillRect(x, y, 1, 1);
       c.fillRect(36, 12, 6, 6); c.fillStyle = MOOD.night; c.fillRect(39, 11, 5, 5);   // luna
-    } else {
+    } else if (clear) {
       c.fillStyle = dusk ? C.orange : C.num; c.fillRect(36, 12, 7, 7);                // sol
-      c.fillStyle = C.cream; c.fillRect(6, 15, 12, 3); c.fillRect(9, 13, 6, 2);       // nube
     }
+    drawClouds(c, cat, night ? C.gray : C.cream, C.gray);                             // nubes
     c.fillStyle = C.str; c.fillRect(0, 30, w, 6);                                     // colinas
     c.fillRect(4, 28, 16, 2); c.fillRect(30, 27, 18, 3);
+    drawWeather(c, w, h, cat, wstep, {
+      fog: night ? C.gray : C.cream, rain: night ? C.alt : C.cream, glint: C.cream,
+      snow: C.cream, bolt: C.num,
+    }, flash > 0);
     c.fillStyle = C.panel2; c.fillRect(0, 0, w, 7);                                   // barra
     c.fillStyle = C.bad; c.fillRect(2, 2, 3, 3);
     c.fillStyle = C.num; c.fillRect(7, 2, 3, 3);
@@ -368,12 +486,49 @@ item('browser', 30, 40, -44, (g) => {
     c.fillStyle = C.line; c.fillRect(18, 2, 30, 3);
   });
   screen(g, 52, 36, sky.t, 0, 21, 1.7);
+  const rays = createGodRays(THREE, g, C.cream);
+  const setCat = (next) => {
+    if (next === cat) return;
+    cat = next;
+    flash = 0;
+    sky.redraw();
+    syncRays();
+    dirty = true;
+  };
+  const syncRays = () => {
+    const hr = new Date().getHours();
+    rays.visible = cat === 'clear' && hr >= 7 && hr < 18;
+  };
+  syncRays();
+  const poll = async () => {
+    if (forced) return;
+    try {
+      const r = await fetch('/api/weather', { headers: { 'X-Desk-Token': TOKEN } });
+      const d = await r.json();
+      if (d.ok && WEATHER_CATS.includes(d.cat)) setCat(d.cat);
+    } catch { /* sin red: se queda el cielo actual */ }
+  };
+  poll();
+  setInterval(poll, POLL_MS);
   let lastHour = -1;
   tickers.push((step, now) => {
-    if (now.getHours() !== lastHour) { lastHour = now.getHours(); sky.redraw(); return true; }
-    return false;
+    let changed = false;
+    if (now.getHours() !== lastHour) { lastHour = now.getHours(); syncRays(); changed = true; }
+    if (isAnimated(cat)) {
+      wstep = step;
+      flash = nextFlash(cat, flash);
+      changed = true;
+    }
+    if (changed) sky.redraw();
+    return changed;
   });
 });
+
+// Luz según la hora (día/atardecer/noche) y flexo; ver scene/lighting.js.
+createLighting({ scene, world, box, ambient, sun, light: THEME === 'light', tickers });
+
+// Post-proceso: tramado Bayer en degradados y contorno de 1 px al seleccionado.
+const post = createPostFx({ renderer, scene, camera, outlineColor: C.orange });
 
 // ── Selección ───────────────────────────────────────────────────────────────
 const labelEl = document.getElementById('label');
@@ -400,8 +555,12 @@ function setSelected(it) {
     prev.group.traverse((o) => { if (o.material && o.material.emissive) o.material.emissive.copy(on ? glow : black); });
   }
   selected = it;
+  post.setTarget(it ? it.group : null);
   selStep = step;
   labelEl.className = '';
+  delete labelEl.dataset.pop;           // reinicia la entrada del globo (2 cuadros)
+  void labelEl.offsetWidth;
+  if (it) labelEl.dataset.pop = '1';
   dirty = true;
 }
 
@@ -424,7 +583,8 @@ function updateOverlay() {
   top.y = bounds.max.y;
   const at = toScreen(top);
   const m = meta[selected.id] || { label: selected.id.toUpperCase(), hint: '' };
-  titleEl.textContent = m.label;
+  const n = order.indexOf(selected) + 1;
+  titleEl.textContent = n > 0 && n < 10 ? `[${n}] ${m.label}` : m.label;
   if (performance.now() > busyUntil) {
     labelEl.className = '';
     hintEl.textContent = selected.id === 'music' && music && music.title
@@ -469,10 +629,18 @@ function pick(ev) {
   return o ? items.find((i) => i.group === o) : null;
 }
 
+// El hover selecciona solo mientras el puntero está encima: al salir del
+// objeto (o de la ventana) se quita. La selección del teclado se queda.
+let hoverSel = false;
+function clearHover() {
+  if (hoverSel) { hoverSel = false; setSelected(null); }
+  document.body.style.cursor = 'default';
+}
 addEventListener('pointermove', (ev) => {
   if (!rooms.onDesk() || panels.isOpen()) return;
-  const it = pick(ev);
-  if (it) setSelected(it);
+  const it = ev.target === canvas ? pick(ev) : null;
+  if (it) { if (it !== selected || hoverSel) { setSelected(it); hoverSel = true; } }
+  else clearHover();
   document.body.style.cursor = it ? 'pointer' : 'default';
   // Paralaje a pasos: delata que hay volumen sin dejar de ser pixel-art.
   const next = BASE_KX + Math.round((ev.clientX / innerWidth - 0.5) * 6) * 0.03;
@@ -480,6 +648,7 @@ addEventListener('pointermove', (ev) => {
 });
 addEventListener('pointerdown', (ev) => { if (ev.button === 0 && rooms.onDesk() && !panels.isOpen() && ev.target === canvas) launch(pick(ev)); });
 addEventListener('contextmenu', (ev) => ev.preventDefault());
+document.documentElement.addEventListener('mouseleave', clearHover);   // el puntero sale de la ventana
 // El lienzo nunca necesita foco: sin esto, el clic que abre un panel se lleva
 // el foco justo después de que el panel lo pone en su campo de texto.
 canvas.addEventListener('mousedown', (ev) => ev.preventDefault());
@@ -509,8 +678,9 @@ addEventListener('keydown', (ev) => {
     return;
   }
   const i = order.indexOf(selected);
-  if (ev.key === 'ArrowRight') setSelected(order[(i + 1) % order.length]);
-  else if (ev.key === 'ArrowLeft') setSelected(order[(i - 1 + order.length) % order.length]);
+  const kb = (it) => { hoverSel = false; setSelected(it); };   // el teclado fija la selección
+  if (ev.key === 'ArrowRight') kb(order[(i + 1) % order.length]);
+  else if (ev.key === 'ArrowLeft') kb(order[i < 0 ? order.length - 1 : (i - 1 + order.length) % order.length]);
   else if (ev.key === 'Enter' || ev.key === ' ') launch(selected);
   else if (/^[1-9]$/.test(ev.key) && order[ev.key - 1]) launch(order[ev.key - 1]);
   else return;
@@ -522,6 +692,7 @@ function resize() {
   const w = Math.max(1, Math.ceil(innerWidth / PX));
   const h = Math.max(1, Math.ceil(innerHeight / PX));
   renderer.setSize(w, h, false);
+  post.setSize(w, h);
   canvas.style.width = `${w * PX}px`;
   canvas.style.height = `${h * PX}px`;
   camera.left = -w / 2; camera.right = w / 2; camera.top = h / 2; camera.bottom = -h / 2;
@@ -537,9 +708,25 @@ function resize() {
 addEventListener('resize', resize);
 
 // ── Tocadiscos ↔ reproductor (MPRIS, ver mpris.go) ──────────────────────────
-// Solo se consulta con el cuarto 1 visible, sin modal y con el tocadiscos
-// seleccionado: cada 2 s (16 pasos).
-let music = null;        // { player, status, title, artist }
+// Solo se consulta con el cuarto 1 visible: cada 5 s (40 pasos), o cada 2 s
+// (16 pasos) con el tocadiscos seleccionado.
+let music = null;        // { player, status, title, artist, art }
+let artId = '';
+async function loadArt() {
+  const id = artId;
+  try {
+    const r = await fetch('/api/music/art', { headers: { 'X-Desk-Token': TOKEN } });
+    if (r.ok && id === artId) { turntable.setArt(await createImageBitmap(await r.blob())); dirty = true; }
+  } catch (err) {
+    console.warn('music art', err);
+  }
+}
+function applyMusic() {
+  const cat = items.find((i) => i.id === 'launcher');
+  if (cat && cat.tick && cat.tick.setMusic) cat.tick.setMusic(!!music && music.status === 'Playing');
+  const id = (music && music.art) || '';
+  if (id !== artId) { artId = id; if (id) loadArt(); }
+}
 let musicAt = -99;
 let musicBusy = false;
 async function pollMusic() {
@@ -547,7 +734,7 @@ async function pollMusic() {
   musicBusy = true;
   try {
     const r = await fetch('/api/music', { headers: { 'X-Desk-Token': TOKEN } });
-    if (r.ok) { music = await r.json(); if (!music.player) music = null; dirty = true; }
+    if (r.ok) { music = await r.json(); if (!music.player) music = null; applyMusic(); dirty = true; }
   } catch (err) {
     console.warn('music', err);
   } finally {
@@ -563,20 +750,28 @@ async function musicCmd(cmd) {
   setTimeout(pollMusic, 300);
 }
 function musicStep(s) {
-  if (rooms.onDesk() && !panels.isOpen() && selected && selected.id === 'music' && s - musicAt >= 16) {
+  if (rooms.onDesk() && s - musicAt >= (selected && selected.id === 'music' ? 16 : 40)) {
     musicAt = s;
     pollMusic();
   }
 }
 
 // ── Cuartos ─────────────────────────────────────────────────────────────────
+// ?rooms=board,rack (de layout.json, ver layout.go) elige cuáles y en qué
+// orden; sin el parámetro, todos. El escritorio va siempre el primero.
+const ALL_ROOMS = [board, monitor, calendar, rack];
+const ROOM_IDS = params.has('rooms') ? params.get('rooms').split(',').filter(Boolean) : null;
+const MODULES = ROOM_IDS
+  ? ROOM_IDS.map((id) => ALL_ROOMS.find((r) => r.id === id)).filter(Boolean)
+  : ALL_ROOMS;
+const rackOn = MODULES.includes(rack);
 const rooms = createRooms({
   desk: {
     id: 'desk',
     label: 'ESCRITORIO',
     hints: [['← →', 'MOVER'], ['ENTER', 'ABRIR'], ['1-9', 'DIRECTO', 'hint-direct'], ['ESPACIO , .', 'MÚSICA']],
   },
-  modules: [board, monitor, calendar, rack],
+  modules: MODULES,
   ctxBase: {
     C,
     theme: THEME,
@@ -597,6 +792,31 @@ const panels = createPanels({
 
 // ── HUD ─────────────────────────────────────────────────────────────────────
 const dateEl = document.getElementById('date');
+// ── Alerta del rack en el CRT y vapor de la taza ────────────────────────────
+// Con el cuarto 1 visible: rack cada 30 s, CPU/temperatura cada 10 s.
+let deskPollAt = -999, sysPollAt = -999;
+async function getJSON(url) {
+  try {
+    const r = await fetch(url, { headers: { 'X-Desk-Token': TOKEN } });
+    return r.ok ? await r.json() : null;
+  } catch (err) { console.warn(url, err); return null; }
+}
+async function pollRack() {
+  const j = await getJSON('/api/rack/summary');
+  if (!j) return;
+  const a = j.bad > 0 ? 'bad' : j.warn > 0 ? 'warn' : '';
+  if (a !== rackAlert) { rackAlert = a; if (termRedraw) termRedraw(); dirty = true; }
+}
+async function pollSys() {
+  const j = await getJSON('/api/sys');
+  if (!j) return;
+  mugSetHot(j.temp != null ? j.temp >= 70 : j.cpu >= 70);
+}
+function deskPollStep(s) {
+  if (!rooms.onDesk()) return;
+  if (rackOn && s - deskPollAt >= 30 * FPS) { deskPollAt = s; pollRack(); }   // sin cuarto rack, sin alerta en el CRT
+  if (s - sysPollAt >= 10 * FPS) { sysPollAt = s; pollSys(); }
+}
 const DAYS = ['DOM', 'LUN', 'MAR', 'MIE', 'JUE', 'VIE', 'SAB'];
 const MONTHS = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
 function updateDate(now) {
@@ -622,10 +842,11 @@ function frame(ts) {
     updateDate(now);
     rooms.step(step, now);
     musicStep(step);
+    deskPollStep(step);
   }
   if (dirty && rooms.deskVisible()) {
     dirty = false;
-    renderer.render(scene, camera);
+    post.render();
     updateOverlay();
   }
   requestAnimationFrame(frame);
