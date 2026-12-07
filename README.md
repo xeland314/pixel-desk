@@ -43,7 +43,7 @@ abre un ojo y vuelve a dormirse.
 </td>
 <td width="50%" valign="top">
 
-<img src="docs/img/gato.gif" alt="Animación: el gato teclea, mueve la cola y el disco del tocadiscos gira" width="100%">
+<img src="docs/img/gato.gif" alt="Animación: el gato, sentado con las patitas juntas, mueve la cola y parpadea mientras gira el disco del tocadiscos" width="100%">
 
 </td>
 </tr>
