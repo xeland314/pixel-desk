@@ -1,0 +1,9 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/desk/assets/styles/tokens.css">
+<link rel="stylesheet" href="/desk/assets/styles/light.css">
+<script type="module">
+  const fail = (e) => fetch('/fail', { method: 'POST', body: String((e && e.stack) || e) });
+  addEventListener('error', (e) => fail(e.error || e.message));
+  import('./scene.js').then((m) => m.main()).then(() => fetch('/done', { method: 'POST' }), fail);
+</script>
