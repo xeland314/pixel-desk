@@ -22,10 +22,10 @@ import java.text.Collator
 import java.util.concurrent.Executors
 
 /** Icono ya pixelado: el dibujo y su contorno, en celdas. */
-class Icon(art: IntArray) {
-    val art: Bitmap = Bitmap.createBitmap(art, PixelArt.GRID, PixelArt.GRID, Bitmap.Config.ARGB_8888)
+class Icon(val cells: IntArray) {
+    val art: Bitmap = Bitmap.createBitmap(cells, PixelArt.GRID, PixelArt.GRID, Bitmap.Config.ARGB_8888)
     /** Contorno en blanco: se tiñe al dibujar. */
-    val edge: Bitmap = PixelArt.outline(art).let { e ->
+    val edge: Bitmap = PixelArt.outline(cells).let { e ->
         Bitmap.createBitmap(IntArray(e.size) { if (e[it]) Color.WHITE else 0 }, PixelArt.GRID, PixelArt.GRID, Bitmap.Config.ARGB_8888)
     }
 }

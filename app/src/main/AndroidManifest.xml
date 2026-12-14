@@ -3,7 +3,10 @@
 
     <uses-feature android:name="android.software.live_wallpaper" android:required="true" />
 
-    <!-- Ver las apps que se pueden abrir; no hace falta ningún permiso. -->
+    <!-- Opcional: el próximo evento en el calendario de la pared. Se pide al tocarlo. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+
+    <!-- Ver las apps que se pueden abrir; para esto no hace falta permiso. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />

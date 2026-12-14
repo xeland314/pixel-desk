@@ -1,5 +1,6 @@
 package com.xeland314.pixeldesk
 
+import android.Manifest
 import android.app.Activity
 import android.app.WallpaperManager
 import android.app.role.RoleManager
@@ -15,6 +16,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -24,6 +26,7 @@ import android.widget.Toast
 class MainActivity : Activity() {
     private lateinit var style: Style
     private lateinit var homeButton: Button
+    private lateinit var agendaButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,6 +41,8 @@ class MainActivity : Activity() {
         box.addView(button(R.string.set_wallpaper) { setWallpaper() })
         homeButton = button(R.string.set_home) { setHome() }
         box.addView(homeButton)
+        agendaButton = button(R.string.show_agenda) { requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), 2) }
+        box.addView(agendaButton)
         setContentView(box)
     }
 
@@ -45,7 +50,13 @@ class MainActivity : Activity() {
         super.onResume()
         val mine = isHome()
         homeButton.isEnabled = !mine
+        agendaButton.visibility = if (Agenda.get(this).allowed) View.GONE else View.VISIBLE
         homeButton.setText(if (mine) R.string.is_home else R.string.set_home)
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        Agenda.get(this).refresh(force = true)
     }
 
     private fun button(text: Int, action: () -> Unit) = Button(this, null, 0).apply {

@@ -12,7 +12,12 @@ pantalla de inicio a juego. Se pueden usar juntos o por separado.
   escena sus colores.
 - **El gato** hace las mismas rutinas que en el escritorio: mueve la cola,
   parpadea, duerme la siesta, se pone panza arriba y de noche duerme.
-- **Ligero.** Kotlin sin dependencias ni permisos. Compone a baja resolución
+- **El tocadiscos** gira y suelta notas mientras suena música, y el gato
+  cabecea al compás.
+- **El calendario de la pared** da la fecha y, si le das permiso, el próximo
+  evento. Con el móvil bloqueado solo se ve la fecha.
+- **Ligero.** Kotlin sin dependencias. El único permiso es el del calendario,
+  que es opcional. Compone a baja resolución
   (180×400 en un móvil de 1080×2400), va a 8 pasos por segundo, no redibuja si
   nada cambia y se para del todo cuando no se ve. Con el ahorro de energía el
   gato se queda quieto y solo avanza el reloj.
@@ -22,14 +27,28 @@ pantalla de inicio a juego. Se pueden usar juntos o por separado.
 - **Iconos en pixel-art.** Los de cualquier app se convierten en el propio
   móvil, con el método de `theme/icons.py`. Un píxel de icono mide lo mismo que
   uno del fondo.
-- **Cuadrícula y dock.** Mantén pulsado un icono para moverlo; si lo sueltas
-  sobre otro, se intercambian. Arriba aparecen **Quitar** e **Info** (desde ahí
-  se desinstala).
+- **Cuadrícula y dock.** Mantén pulsado un icono para moverlo. Arriba aparecen
+  **Quitar** e **Info** (desde ahí se desinstala).
+- **Carpetas.** Suelta un icono justo encima de otro y se guardan en un cajón;
+  si lo sueltas al borde del hueco, se cambian de sitio. Toca la etiqueta del
+  cajón para ponerle nombre y arrastra una app fuera para sacarla.
 - **Cajón de apps.** Desliza hacia arriba o toca la flecha. Al buscar, Intro
   abre el primer resultado. Mantén pulsada una app para llevarla al inicio.
 - Mantén pulsado el fondo para cambiarlo.
 
-Por ahora tiene una sola página, sin carpetas ni widgets.
+Con el fondo de pixel-desk puesto, los objetos también responden:
+
+| Objeto | Al tocarlo |
+|---|---|
+| Gato | todas las apps |
+| Tocadiscos | reproduce o pausa; mantenido, siguiente canción |
+| Calendario | pide permiso la primera vez; luego abre tu calendario |
+| CRT | reloj y alarmas |
+| Ventana | navegador |
+| Repisa | archivos |
+| Cajones de la mesa | ajustes |
+
+Por ahora tiene una sola página y no admite widgets de otras apps.
 
 ## Instalar
 
@@ -49,12 +68,16 @@ volver a tu inicio anterior: Ajustes → Apps → Apps predeterminadas.
 | `PixelDeskWallpaper.kt` | servicio de fondo: pasos, visibilidad y volcado a pantalla |
 | `Scene.kt` | compone los sprites; lo quieto se guarda y solo se rehace si cambia la luz |
 | `Cat.kt` | rutinas del gato |
+| `Deck.kt`, `Music.kt` | el tocadiscos, y saber si suena música y manejarla |
+| `Agenda.kt` | próximos eventos y la hoja del calendario |
 | `Light.kt` | qué luces se mezclan a cada hora, en octavos |
 | `Layout.kt` | escala entera y encaje en cualquier proporción |
-| `Pixels.kt` | lo que se dibuja en vivo: reloj, cielo y las «Z» |
+| `Pixels.kt` | lo que se dibuja en vivo: reloj, cielo, calendario, notas y las «Z» |
+| `Text35.kt` | la letra de 3×5 de la escena |
 | `LauncherActivity.kt` | el inicio: une las vistas, guarda los huecos y abre apps |
-| `HomeView.kt`, `DrawerView.kt`, `IconView.kt` | cuadrícula y dock, cajón, y cada icono |
-| `Slots.kt` | qué app hay en cada hueco |
+| `HomeView.kt`, `DrawerView.kt`, `FolderView.kt` | cuadrícula y dock, cajón de apps, y carpeta abierta |
+| `AppGrid.kt`, `IconView.kt` | rejilla de apps y cada icono |
+| `Slots.kt` | qué app o carpeta hay en cada hueco |
 | `Apps.kt` | apps instaladas y caché de iconos |
 | `PixelArt.kt` | de icono a pixel-art |
 | `Style.kt` | medidas, letras y colores |

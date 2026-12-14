@@ -18,7 +18,12 @@ class HomeView(context: Context, private val style: Style, private val actions: 
     interface Actions {
         fun launch(app: App, from: View)
         fun openDrawer()
-        fun drop(drag: Drag, to: Spot)
+        /** Soltar en un hueco; con [merge], juntando con lo que ya hay. */
+        fun drop(drag: Drag, to: Spot, merge: Boolean)
+        fun openFolder(at: Spot)
+        /** Tocar o mantener pulsado un objeto de la escena. */
+        fun touch(id: String, from: View)
+        fun hold(id: String)
         fun remove(drag: Drag)
         fun info(app: App)
         /** Ya se sabe cuántas filas caben. */
@@ -52,9 +57,43 @@ class HomeView(context: Context, private val style: Style, private val actions: 
         contentDescription = context.getString(R.string.open_drawer)
         setOnClickListener { actions.openDrawer() }
     }
+
+    /** Objeto de la escena que se puede tocar: no dibuja nada hasta que se pulsa. */
+    private inner class Hotspot(val id: String, val area: Rect) : View(context) {
+        init {
+            isFocusable = true
+            defaultFocusHighlightEnabled = false
+            contentDescription = context.getString(OBJECTS.getValue(id))
+            setOnClickListener { actions.touch(id, this) }
+            setOnLongClickListener { actions.hold(id); true }
+        }
+
+        override fun drawableStateChanged() {
+            super.drawableStateChanged()
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            if (!isPressed && !isFocused) return
+            // Cuatro esquinas, como un visor.
+            val u = style.u.toFloat()
+            val n = 5 * u
+            val w = width.toFloat()
+            val h = height.toFloat()
+            paint.color = style.accent
+            for (x in floatArrayOf(0f, w - n)) for (y in floatArrayOf(0f, h - u)) canvas.drawRect(x, y, x + n, y + u, paint)
+            for (x in floatArrayOf(0f, w - u)) for (y in floatArrayOf(0f, h - n)) canvas.drawRect(x, y, x + u, y + n, paint)
+        }
+    }
+
+    /** Hueco bajo el dedo al arrastrar. */
+    private data class Cell(val spot: Spot, val merge: Boolean)
+
     private val paint = Paint()
     private val text = style.paint(style.display, style.displaySize)
     private val spots = HashMap<View, Spot>()
+    private var hotspots: List<Hotspot> = emptyList()
+    private var slots: Slots? = null
     private val zones = listOf(R.string.remove to Rect(), R.string.info to Rect())
     private val slop = ViewConfiguration.get(context).scaledTouchSlop * 2
     private var downX = 0f
@@ -63,7 +102,7 @@ class HomeView(context: Context, private val style: Style, private val actions: 
     private var rows = 0
 
     private var drag: Drag? = null
-    private var over: Any? = null          // Spot o Int (zona) bajo el dedo
+    private var over: Any? = null          // Cell o Int (zona) bajo el dedo
 
     init {
         setWillNotDraw(false)
@@ -76,15 +115,33 @@ class HomeView(context: Context, private val style: Style, private val actions: 
         requestLayout()
     }
 
+    /** Los objetos de la escena, o ninguno si el fondo puesto es otro. */
+    fun setObjects(objects: Map<String, Rect>) {
+        if (hotspots.map { it.id to it.area } == objects.toList()) return
+        hotspots.forEach(::removeView)
+        // Los primeros hijos: quedan debajo de los iconos.
+        hotspots = objects.map { (id, r) -> Hotspot(id, r) }
+        hotspots.forEachIndexed { i, v -> addView(v, i) }
+        requestLayout()
+    }
+
     fun show(slots: Slots, apps: Map<String, App>) {
+        this.slots = slots
         for (v in spots.keys) removeView(v)
         spots.clear()
-        for ((spot, key) in slots.items) {
-            val app = apps[key] ?: continue
+        for ((spot, item) in slots.items) {
             val v = IconView(context, style, named = !spot.dock, halo = true)
-            v.app = app
-            v.setOnClickListener { actions.launch(app, v) }
-            v.setOnLongClickListener { v.startDragAndDrop(null, v.shadow(), Drag(app, spot), 0) }
+            val app = (item as? One)?.let { apps[it.key] ?: continue }
+            if (item is Folder) {
+                val arts = item.keys.mapNotNull { apps[it]?.icon?.cells }
+                val art = PixelArt.drawer(arts, style.rust, style.orange, style.outline)
+                v.show(item.name.ifEmpty { context.getString(R.string.folder) }, Icon(art))
+                v.setOnClickListener { actions.openFolder(spot) }
+            } else if (app != null) {
+                v.show(app)
+                v.setOnClickListener { actions.launch(app, v) }
+            }
+            v.setOnLongClickListener { v.startDragAndDrop(null, v.shadow(), Drag(item, app, spot), 0) }
             spots[v] = spot
             addView(v)
         }
@@ -115,6 +172,8 @@ class HomeView(context: Context, private val style: Style, private val actions: 
         }
         val rc = Rect()
         for ((v, s) in spots) rect(s, rc).let { v.place(it) }
+        val u = style.u
+        for (v in hotspots) v.place(Rect(v.area.left * u, v.area.top * u, v.area.right * u, v.area.bottom * u))
         handle.place(Rect(width / 2 - style.cellW / 2, gridBottom, width / 2 + style.cellW / 2, dockTop))
         val gap = 4 * style.u
         val zw = (width - 3 * gap) / 2
@@ -150,28 +209,37 @@ class HomeView(context: Context, private val style: Style, private val actions: 
     private fun targetAt(x: Int, y: Int): Any? {
         zones.forEachIndexed { i, (_, r) -> if (r.contains(x, y) && zoneShown(i)) return i }
         val col = (x / style.cellW).coerceIn(0, style.cols - 1)
-        if (y >= gridBottom) return Spot(true, col, 0)
         val row = rows - 1 - (gridBottom - 1 - y) / style.cellH
-        return if (row in 0 until rows) Spot(false, col, row) else null
+        val spot = if (y >= gridBottom) Spot(true, col, 0) else if (row in 0 until rows) Spot(false, col, row) else return null
+        // Encima del icono se juntan; en los bordes del hueco se cambian de sitio.
+        val busy = slots?.get(spot) != null && spot != drag?.from
+        return Cell(spot, busy && drag?.item is One && iconRect(spot).contains(x, y))
     }
 
-    /** «Quitar» solo tiene sentido con lo que ya está en el inicio. */
-    private fun zoneShown(i: Int) = i == 1 || drag?.from != null
+    private fun iconRect(s: Spot) = rect(s).apply {
+        left = style.snap(left + (width() - style.icon) / 2)
+        top += style.u
+        right = left + style.icon
+        bottom = top + style.icon
+    }
+
+    /** «Quitar», con lo que ya está en el inicio; «Info», con apps. */
+    private fun zoneShown(i: Int) = if (i == 0) drag?.from != null else drag?.app != null
 
     override fun onDragEvent(e: DragEvent): Boolean {
         when (e.action) {
             DragEvent.ACTION_DRAG_STARTED -> {
                 drag = e.localState as? Drag ?: return false
-                spots.entries.firstOrNull { it.value == drag?.from }?.key?.visibility = INVISIBLE
+                if (drag?.inside == false) spots.entries.firstOrNull { it.value == drag?.from }?.key?.visibility = INVISIBLE
             }
             DragEvent.ACTION_DRAG_LOCATION -> over = targetAt(e.x.toInt(), e.y.toInt())
             DragEvent.ACTION_DRAG_EXITED -> over = null
             DragEvent.ACTION_DROP -> {
                 val d = drag ?: return false
                 when (val t = targetAt(e.x.toInt(), e.y.toInt())) {
-                    is Spot -> actions.drop(d, t)
+                    is Cell -> actions.drop(d, t.spot, t.merge)
                     0 -> actions.remove(d)
-                    1 -> actions.info(d.app)
+                    1 -> d.app?.let(actions::info)
                     else -> return false
                 }
             }
@@ -188,7 +256,10 @@ class HomeView(context: Context, private val style: Style, private val actions: 
     override fun onDraw(canvas: Canvas) {
         if (drag == null) return
         val u = style.u
-        (over as? Spot)?.let { frame(canvas, rect(it), style.accent, null) }
+        (over as? Cell)?.let {
+            if (it.merge) frame(canvas, iconRect(it.spot).apply { inset(-2 * u, -2 * u) }, style.accent, style.rust)
+            else frame(canvas, rect(it.spot), style.accent, null)
+        }
         zones.forEachIndexed { i, (name, r) ->
             if (!zoneShown(i)) return@forEachIndexed
             val on = over == i
@@ -208,5 +279,12 @@ class HomeView(context: Context, private val style: Style, private val actions: 
         box(r.left + u, r.bottom - u, r.right - u, r.bottom)
         box(r.left, r.top + u, r.left + u, r.bottom - u)
         box(r.right - u, r.top + u, r.right, r.bottom - u)
+    }
+
+    private companion object {
+        val OBJECTS = mapOf(
+            "window" to R.string.obj_window, "page" to R.string.obj_page, "shelf" to R.string.obj_shelf,
+            "crt" to R.string.obj_crt, "deck" to R.string.obj_deck, "cat" to R.string.obj_cat, "drawers" to R.string.obj_drawers,
+        )
     }
 }

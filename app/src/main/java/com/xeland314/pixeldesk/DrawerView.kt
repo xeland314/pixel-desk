@@ -4,21 +4,17 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.drawable.ColorDrawable
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.util.TypedValue
+import android.view.DragEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.widget.AbsListView
-import android.widget.BaseAdapter
 import android.widget.EditText
-import android.widget.GridView
 import android.widget.LinearLayout
 import java.text.Normalizer
 import kotlin.math.abs
@@ -30,11 +26,12 @@ class DrawerView(context: Context, private val style: Style, private val actions
     interface Actions {
         fun launch(app: App, from: View)
         fun closeDrawer()
+        /** El cajón ha terminado de abrirse (tapa el fondo) o empieza a cerrarse. */
+        fun drawerCovers(covers: Boolean)
     }
 
     private val paint = Paint()
     private var all: List<App> = emptyList()
-    private var shown: List<App> = emptyList()
     private val slop = ViewConfiguration.get(context).scaledTouchSlop * 2
     private var downX = 0f
     private var downY = 0f
@@ -42,14 +39,10 @@ class DrawerView(context: Context, private val style: Style, private val actions
     val isOpen get() = visibility == VISIBLE && !closing
     private var closing = false
 
-    private val adapter = object : BaseAdapter() {
-        override fun getCount() = shown.size
-        override fun getItem(i: Int) = shown[i]
-        override fun getItemId(i: Int) = i.toLong()
-        override fun getView(i: Int, old: View?, parent: ViewGroup) = (old as? IconView ?: cell()).also { it.app = shown[i] }
-    }
-
-    private val search = EditText(context).apply {
+    private val search = object : EditText(context) {
+        // Un EditText acepta arrastres aunque ya no se vea, y se los quitaría al inicio.
+        override fun onDragEvent(event: DragEvent) = false
+    }.apply {
         hint = context.getString(R.string.search)
         background = null
         typeface = style.term
@@ -67,17 +60,13 @@ class DrawerView(context: Context, private val style: Style, private val actions
             override fun afterTextChanged(s: Editable?) = filter()
         })
         setOnEditorActionListener { v, _, _ ->
-            shown.firstOrNull()?.let { actions.launch(it, v) }
+            grid.apps.firstOrNull()?.let { actions.launch(it, v) }
             true
         }
     }
 
-    private val grid = GridView(context).apply {
-        numColumns = style.cols
-        selector = ColorDrawable(0)
-        isVerticalScrollBarEnabled = false
-        clipToPadding = false
-        adapter = this@DrawerView.adapter
+    private val grid = AppGrid(context, style, style.cols, actions::launch) { app, v ->
+        v.startDragAndDrop(null, v.shadow(), Drag(One(app.key), app, null), 0).also { if (it) actions.closeDrawer() }
     }
 
     init {
@@ -87,15 +76,6 @@ class DrawerView(context: Context, private val style: Style, private val actions
         visibility = GONE
         addView(search, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(grid, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = 2 * style.u })
-    }
-
-    private fun cell() = IconView(context, style, named = true, halo = false).apply {
-        layoutParams = AbsListView.LayoutParams(LayoutParams.MATCH_PARENT, style.cellH)
-        setOnClickListener { app?.let { actions.launch(it, this) } }
-        setOnLongClickListener {
-            val a = app ?: return@setOnLongClickListener false
-            startDragAndDrop(null, shadow(), Drag(a, null), 0).also { if (it) actions.closeDrawer() }
-        }
     }
 
     fun setBars(l: Int, t: Int, r: Int, b: Int) {
@@ -111,8 +91,7 @@ class DrawerView(context: Context, private val style: Style, private val actions
     private fun filter() {
         val q = plain(search.text.toString())
         // Primero las que empiezan por lo escrito; luego, las que lo contienen.
-        shown = if (q.isEmpty()) all else all.filter { q in plain(it.label) }.sortedBy { !plain(it.label).startsWith(q) }
-        adapter.notifyDataSetChanged()
+        grid.apps = if (q.isEmpty()) all else all.filter { q in plain(it.label) }.sortedBy { !plain(it.label).startsWith(q) }
     }
 
     fun open(animate: Boolean = true) {
@@ -123,12 +102,16 @@ class DrawerView(context: Context, private val style: Style, private val actions
         animate().cancel()
         if (animate) {
             translationY = rootView.height.toFloat()
-            slide(0f) {}
-        } else translationY = 0f
+            slide(0f) { actions.drawerCovers(true) }
+        } else {
+            translationY = 0f
+            actions.drawerCovers(true)
+        }
     }
 
     fun close(animate: Boolean = true) {
         if (!isOpen) return
+        actions.drawerCovers(false)
         context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
         search.clearFocus()
         animate().cancel()

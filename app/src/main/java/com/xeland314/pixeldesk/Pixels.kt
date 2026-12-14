@@ -12,11 +12,11 @@ class Pixels(private val color: Map<String, Int>) {
         drawRect(x.toFloat(), y.toFloat(), (x + w).toFloat(), (y + h).toFloat(), paint)
     }
 
-    private fun Canvas.text(s: String, x0: Int, y: Int, name: String) {
+    private fun Canvas.text(s: String, x0: Int, y: Int, name: String, scale: Int = 1) {
         var x = x0
         for (ch in s) {
-            GLYPHS[ch]?.forEachIndexed { i, bit -> if (bit == '1') px(name, x + i % 3, y + i / 3, 1, 1) }
-            x += 4
+            Text35.GLYPHS[ch]?.forEachIndexed { i, bit -> if (bit == '1') px(name, x + i % 3 * scale, y + i / 3 * scale, scale, scale) }
+            x += 4 * scale
         }
     }
 
@@ -67,14 +67,32 @@ class Pixels(private val color: Map<String, Int>) {
 
     private fun two(n: Int) = if (n < 10) "0$n" else "$n"
 
+    /** Hoja del calendario de pared, 66×36: fecha y, si lo hay, el próximo evento. */
+    fun page(c: Canvas, p: Page) {
+        c.px("cream", 0, 0, 66, 36)
+        c.px("rust", 0, 0, 66, 8)
+        c.text(p.month, 3, 2, "cream")
+        c.text(p.weekday, 64 - p.weekday.length * 4, 2, "cream")
+        val day = p.day.toString()
+        val w = day.length * 12 - 3
+        c.text(day, if (p.time.isEmpty()) (66 - w) / 2 else 3 + (21 - w) / 2, 15, "charcoal", 3)
+        if (p.time.isEmpty()) return
+        c.text(p.time, 29, 11, "rust")
+        Text35.wrap(p.title, 9, 3).forEachIndexed { i, line -> c.text(line, 29, 17 + i * 6, "charcoal") }
+    }
+
+    /** Una nota musical de 5×6 con la esquina en x, y. */
+    fun note(c: Canvas, n: Deck.Note, x: Int, y: Int) {
+        NOTES[n.kind].forEachIndexed { row, bits ->
+            bits.forEachIndexed { col, bit -> if (bit == '1') c.px(if (n.kind == 0) "rust" else "orange", x + col, y + row, 1, 1) }
+        }
+    }
+
     private companion object {
         val STARS = listOf(6 to 12, 15 to 20, 24 to 10, 44 to 24, 31 to 26, 10 to 28, 47 to 12)
-        // Fuente 3×5 de desk.js.
-        val GLYPHS = mapOf(
-            '0' to "111101101101111", '1' to "010110010010111", '2' to "111001111100111", '3' to "111001111001111",
-            '4' to "101101111001001", '5' to "111100111001111", '6' to "111100111101111", '7' to "111001001001001",
-            '8' to "111101111101111", '9' to "111101111001111", ':' to "000010000010000", '$' to "011110010011110",
-            '>' to "100010001010100", '_' to "000000000000111",
+        val NOTES = listOf(
+            listOf("00110", "00101", "00100", "00100", "11100", "11100"),
+            listOf("01111", "01111", "01001", "01001", "11011", "11011"),
         )
     }
 }

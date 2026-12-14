@@ -47,6 +47,34 @@ object PixelArt {
             (y > 0 && art[i - GRID] != 0) || (y < GRID - 1 && art[i + GRID] != 0))
     }
 
+    private const val MINI = 6
+
+    /** El icono reducido a 6×6, con el color dominante de cada trozo. */
+    private fun mini(art: IntArray) = IntArray(MINI * MINI) { i ->
+        val span = (GRID - 2).toFloat() / MINI
+        val x0 = 1 + (i % MINI * span).toInt()
+        val y0 = 1 + (i / MINI * span).toInt()
+        val count = HashMap<Int, Int>()
+        for (y in y0 until y0 + 4) for (x in x0 until x0 + 4) count.merge(art[y * GRID + x], 1, Int::plus)
+        count.maxByOrNull { it.value }!!.key
+    }
+
+    /** Una carpeta: un cajón entreabierto por el que asoman sus tres primeros iconos. */
+    fun drawer(arts: List<IntArray>, front: Int, handle: Int, inside: Int): IntArray {
+        val out = IntArray(GRID * GRID)
+        fun box(x: Int, y: Int, w: Int, h: Int, c: Int) {
+            for (j in y until y + h) for (i in x until x + w) out[j * GRID + i] = c
+        }
+        box(2, 6, 20, 5, inside)
+        arts.take(3).forEachIndexed { n, art ->
+            mini(art).forEachIndexed { i, c -> if (c != 0) out[(3 + i / MINI) * GRID + 2 + n * (MINI + 1) + i % MINI] = c }
+        }
+        box(1, 10, 22, 12, front)
+        box(1, 10, 22, 1, handle)
+        box(8, 15, 8, 2, handle)
+        return out
+    }
+
     private fun corner(x: Int, y: Int): Boolean {
         val last = GRID - 3
         val dx = minOf(x, last - x)

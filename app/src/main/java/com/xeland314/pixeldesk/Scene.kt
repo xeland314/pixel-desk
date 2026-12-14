@@ -16,10 +16,11 @@ import org.json.JSONObject
  * cambiar la luz, la hora o el tamaño; en cada paso se copia y se pone el gato.
  */
 class Scene(private val assets: AssetManager, private val theme: String, val layout: Layout) {
-    private class Sprites(val room: Bitmap, val wall: Bitmap, val desk: Bitmap, val cat: Bitmap)
+    private class Sprites(val room: Bitmap, val wall: Bitmap, val desk: Bitmap, val deck: Bitmap, val cat: Bitmap)
 
     private val spec = JSONObject(assets.open("$theme/scene.json").use { it.readBytes().decodeToString() })
-    private val frames = spec.getJSONArray("frames").let { a -> Array(a.length()) { a.getJSONArray(it).ints() } }
+    private val catFrames = frames("frames")
+    private val deckFrames = frames("deckFrames")
     val anim: Map<String, IntArray> = spec.getJSONObject("anim").let { o -> o.keys().asSequence().associateWith { o.getJSONArray(it).ints() } }
     private val pixels = Pixels(spec.getJSONObject("colors").let { o -> o.keys().asSequence().associateWith { Color.parseColor(o.getString(it)) } })
     private val zs = spec.getJSONArray("z").let { a -> List(a.length()) { a.getJSONObject(it).point() } }
@@ -33,43 +34,53 @@ class Scene(private val assets: AssetManager, private val theme: String, val lay
     private val loaded = HashMap<String, Sprites>(2)
     private var light: Light? = null
     private var hour = -1
+    private var page: Page? = null
     private val paint = Paint()
     private val src = Rect()
     private val dst = Rect()
 
-    /** Ajusta la luz y el cielo; devuelve true si hubo que rehacer lo quieto. */
-    fun setTime(hour: Int, minute: Int): Boolean {
+    /** Ajusta la luz, el cielo y el calendario; devuelve true si hubo que rehacer lo quieto. */
+    fun setTime(hour: Int, minute: Int, page: Page): Boolean {
         val next = Light.at(hour + minute / 60f)
-        if (next == light && hour == this.hour) return false
+        if (next == light && hour == this.hour && page == this.page) return false
+        this.page = page
         light = next
         this.hour = hour
         loaded.keys.retainAll(setOf(next.from, next.to))
         eachLight { s -> drawRoom(s) }
-        // El cielo va detrás del sprite de la pared, que tiene ahí un hueco.
+        // El cielo y la hoja van detrás del sprite de la pared, que tiene ahí huecos.
         spec.getJSONObject("sky").point().let { (x, y) ->
             stillCanvas.at(layout.x + x, layout.y + y + layout.wallShift) { pixels.sky(it, hour) }
+        }
+        spec.getJSONObject("page").point().let { (x, y) ->
+            stillCanvas.at(layout.x + x, layout.y + y + layout.wallShift) { pixels.page(it, page) }
         }
         eachLight { s -> place(stillCanvas, s.wall, "wall", layout.wallShift) }
         return true
     }
 
     /** Dibuja un paso completo en [frame]. */
-    fun draw(cat: Cat, hour: Int, minute: Int, cursor: Boolean) {
+    fun draw(cat: Cat, deck: Deck, hour: Int, minute: Int, cursor: Boolean) {
         frameCanvas.drawBitmap(still, 0f, 0f, null)
         spec.getJSONObject("crt").point().let { (x, y) ->
             frameCanvas.at(layout.x + x, layout.y + y) { pixels.crt(it, hour, minute, cursor) }
         }
         eachLight { s -> place(frameCanvas, s.desk, "desk", 0) }
-        val (ax, ay, w, h, x) = frames[cat.frame]
-        val y = frames[cat.frame][5]
-        src.set(ax, ay, ax + w, ay + h)
-        dst.set(0, 0, w, h)
-        dst.offset(layout.x + x, layout.y + y)
-        eachLight { s -> frameCanvas.drawBitmap(s.cat, src, dst, paint) }
+        sprite(deckFrames[deck.frame]) { it.deck }
+        sprite(catFrames[cat.frame]) { it.cat }
+        for (n in deck.notes) pixels.note(frameCanvas, n, layout.x + n.x, layout.y + n.y)
         if (cat.z >= 0) zs.forEachIndexed { i, (zx, zy) ->
             val t = (cat.z + i * 12) % 24
             pixels.z(frameCanvas, layout.x + zx + (t shr 3), layout.y + zy - (t shr 1))
         }
+    }
+
+    /** Pinta un cuadro de un atlas; [f] es x, y, ancho, alto y posición en la escena. */
+    private inline fun sprite(f: IntArray, atlas: (Sprites) -> Bitmap) {
+        src.set(f[0], f[1], f[0] + f[2], f[1] + f[3])
+        dst.set(0, 0, f[2], f[3])
+        dst.offset(layout.x + f[4], layout.y + f[5])
+        eachLight { s -> frameCanvas.drawBitmap(atlas(s), src, dst, paint) }
     }
 
     /** Lo quieto, para que el sistema saque de ahí los colores del tema. */
@@ -116,7 +127,7 @@ class Scene(private val assets: AssetManager, private val theme: String, val lay
 
     private fun sprites(light: String) = loaded.getOrPut(light) {
         fun load(name: String) = assets.open("$theme/$light/$name.png").use { BitmapFactory.decodeStream(it) }!!
-        Sprites(load("room"), load("wall"), load("desk"), load("cat"))
+        Sprites(load("room"), load("wall"), load("desk"), load("deck"), load("cat"))
     }
 
     private inline fun Canvas.at(x: Int, y: Int, block: (Canvas) -> Unit) {
@@ -126,6 +137,20 @@ class Scene(private val assets: AssetManager, private val theme: String, val lay
         restore()
     }
 
+    private fun frames(name: String) = spec.getJSONArray(name).let { a -> Array(a.length()) { a.getJSONArray(it).ints() } }
     private fun JSONArray.ints() = IntArray(length()) { getInt(it) }
     private fun JSONObject.point() = getInt("x") to getInt("y")
+
+    companion object {
+        /** Los objetos que se pueden tocar, en píxeles de escena sobre la pantalla. */
+        fun objects(assets: AssetManager, theme: String, layout: Layout): Map<String, Rect> {
+            val o = JSONObject(assets.open("$theme/scene.json").use { it.readBytes().decodeToString() }).getJSONObject("objects")
+            return o.keys().asSequence().associateWith { id ->
+                val r = o.getJSONObject(id)
+                val x = layout.x + r.getInt("x")
+                val y = layout.y + r.getInt("y") + if (r.getBoolean("wall")) layout.wallShift else 0
+                Rect(x, y, x + r.getInt("w"), y + r.getInt("h"))
+            }
+        }
+    }
 }

@@ -14,6 +14,8 @@ import kotlin.math.roundToInt
 class Style(private val context: Context) {
     /** Un píxel de escena: el mismo que usa el fondo. */
     val u: Int
+    /** El encaje de la escena en la pantalla, igual que en el fondo. */
+    val layout: Layout
     val ink = context.getColor(R.color.ink)
     val muted = context.getColor(R.color.muted)
     val halo = context.getColor(R.color.halo)
@@ -22,6 +24,9 @@ class Style(private val context: Context) {
     val line = context.getColor(R.color.line)
     val accent = context.getColor(R.color.accent)
     val outline = context.getColor(R.color.outline)
+    val rust = context.getColor(R.color.rust)
+    val orange = context.getColor(R.color.orange)
+    val cream = context.getColor(R.color.cream)
     val work = context.getColor(R.color.work)
 
     val term: Typeface = context.resources.getFont(R.font.vt323)
@@ -39,7 +44,8 @@ class Style(private val context: Context) {
         val wm = context.getSystemService(WindowManager::class.java)
         val size = if (Build.VERSION.SDK_INT >= 30) wm.maximumWindowMetrics.bounds.let { Point(it.width(), it.height()) }
         else Point().also { @Suppress("DEPRECATION") wm.defaultDisplay.getRealSize(it) }
-        u = Layout.fit(size.x, size.y).scale
+        layout = Layout.fit(size.x, size.y)
+        u = layout.scale
         icon = PixelArt.GRID * u
         cols = if (size.x / context.resources.displayMetrics.density >= 600) 6 else 4
         cellW = size.x / cols

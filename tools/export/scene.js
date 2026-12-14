@@ -127,6 +127,11 @@ export async function main() {
   box(win, 58, 42, 3, C.gray);
   const skyHole = hole(win, 52, 36, 0, 21, 1.7);
 
+  // Calendario de pared: la hoja la dibuja la app (fecha y próximo evento).
+  const page = group(wall, -55, 158, -44);
+  box(page, 72, 42, 3, C.brown);
+  const pageHole = hole(page, 66, 36, 0, 21, 1.7);
+
   const shelf = group(wall, -34, 100, -34);
   box(shelf, 92, 4, 22, C.brown, 0, -4, 0);
   for (const x of [-38, 38]) box(shelf, 4, 10, 16, C.charcoal, x, -14, -2);
@@ -147,9 +152,10 @@ export async function main() {
   box(desk, 146, 12, 3, C.brown, 0, -18, 34);
   for (const [x, z] of [[-70, 30], [70, 30], [-70, -30], [70, -30]]) box(desk, 8, 56, 8, C.brown, x, FLOOR, z);
   box(desk, 62, 34, 62, C.brown, 35, -40, 2);
+  const drawers = group(desk, 35, 0, 34);
   for (const y of [-22, -37]) {
-    box(desk, 54, 12, 2, C.rust, 35, y, 34);
-    box(desk, 8, 2, 2, C.orange, 35, y + 5, 36);
+    box(drawers, 54, 12, 2, C.rust, 0, y, 0);
+    box(drawers, 8, 2, 2, C.orange, 0, y + 5, 2);
   }
 
   const crt = group(desk, -38, 0, -18);
@@ -162,15 +168,18 @@ export async function main() {
   const deck = group(desk, 42, 0, -18);
   box(deck, 42, 8, 34, C.charcoal);
   box(deck, 42, 2, 34, C.gray, 0, 8, 0);
+  const disc = group(deck, -4, 10, 0);
   const cyl = (r, h, seg, color, y) => {
     const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), new THREE.MeshLambertMaterial({ color }));
-    m.position.set(-4, y, 0);
-    deck.add(m);
+    m.position.y = y;
+    disc.add(m);
   };
-  cyl(13, 2, 16, C.screen2, 11);
-  cyl(5, 2.6, 8, C.orange, 11.3);
+  cyl(13, 2, 16, C.screen2, 1);
+  cyl(5, 2.6, 8, C.orange, 1.3);
+  box(disc, 2, 0.6, 7, C.cream, 0, 2.1, 8);      // brillo: deja ver el giro
+  const ARM = [0.35, 0.05, -0.25, -0.5];         // de reposo a puesto, como en desk.js
   const arm = group(deck, 16, 11, -12);
-  arm.rotation.y = 0.35;
+  arm.rotation.y = ARM[0];
   box(arm, 2, 2, 20, C.sage, 0, 0, 10);
   box(arm, 3, 1, 4, C.cream, 0, -0.6, 21);
   box(deck, 4, 5, 4, C.sand, 16, 10, -12);
@@ -264,9 +273,22 @@ export async function main() {
   const { buildCat } = await import('/desk/cat.js');
   const out = { room: null, wall: null, desk: null };
 
-  show(wall); out.sky = rectOf(skyHole);
+  show(wall); out.sky = rectOf(skyHole); out.page = rectOf(pageHole);
   show(desk); out.crt = rectOf(crtHole);
 
+  // Recuadro de cada objeto que se puede tocar en el inicio.
+  out.objects = {};
+  for (const [id, g] of Object.entries({ window: win, page, shelf, crt, deck, cat: nest, drawers })) {
+    const root = g.parent;
+    show(root);
+    const off = root.children.filter((o) => o !== g && o.visible);
+    for (const o of off) o.visible = false;
+    const r = bounds(bake());
+    for (const o of off) o.visible = true;
+    out.objects[id] = { x: r.x - OX, y: r.y - OY, w: r.w, h: r.h, wall: root === wall };
+  }
+
+  deck.visible = false;              // va aparte, animado
   for (const name in LIGHTS) {
     setLight(name);
     // La columna va sin las luces puntuales, que romperían el periodo.
@@ -288,28 +310,67 @@ export async function main() {
     }
   }
 
-  // ── El gato: se graba cada rutina de cat.js paso a paso ──
+  // ── Lo animado: se graba paso a paso ──
+  deck.visible = true;
   show(desk);
-  const others = [];
-  desk.traverse((o) => { if (o.isMesh && o.visible) others.push(o); });
-  // El resto de la mesa solo tapa: escribe profundidad pero no color.
-  for (const o of others) {
-    if (o.layers.isEnabled(LAYER_FX)) o.layers.disableAll();
-    else { o.material.colorWrite = false; o.renderOrder = -1; }
+  /** El resto de la mesa solo tapa: escribe profundidad pero no color. */
+  function maskAll(except) {
+    const keep = new Set();
+    except?.traverse((o) => keep.add(o));
+    desk.traverse((o) => {
+      if (!o.isMesh || keep.has(o)) return;
+      if (o.layers.isEnabled(LAYER_FX)) o.layers.disableAll();
+      else { o.material.colorWrite = false; o.renderOrder = -1; }
+    });
+  }
+  /** Graba cuadros sin repetir los iguales. */
+  function reel() {
+    const frames = [], seen = new Map();
+    const shoot = () => {
+      const imgs = {};
+      let key = '';
+      for (const name in LIGHTS) { setLight(name); imgs[name] = bake(); key += hash(imgs[name].data); }
+      if (!seen.has(key)) {
+        seen.set(key, frames.length);
+        const r = bounds(imgs.day);
+        frames.push({ r, imgs: Object.fromEntries(Object.entries(imgs).map(([n, i]) => [n, crop(i, r)])) });
+      }
+      return seen.get(key);
+    };
+    /** Guarda el atlas (por filas, de más alto a más bajo) y devuelve su índice. */
+    const save_ = async (file) => {
+      const AW = 512;
+      let x = 0, y = 0, row = 0;
+      for (const f of [...frames].sort((a, b) => b.r.h - a.r.h)) {
+        if (x + f.r.w > AW) { x = 0; y += row; row = 0; }
+        f.ax = x; f.ay = y;
+        x += f.r.w; row = Math.max(row, f.r.h);
+      }
+      for (const name in LIGHTS) {
+        const sheet = new ImageData(AW, y + row);
+        for (const f of frames) blit(sheet, f.imgs[name], f.ax, f.ay);
+        await save(`assets/${theme}/${name}/${file}.png`, sheet);
+      }
+      // Cada cuadro: x, y en el atlas, ancho, alto, y posición en la escena.
+      return frames.map((f) => [f.ax, f.ay, f.r.w, f.r.h, f.r.x - OX, f.r.y - OY]);
+    };
+    return { frames, shoot, save: save_ };
   }
 
-  const frames = [], seen = new Map();
-  function shoot() {
-    const imgs = {};
-    let key = '';
-    for (const name in LIGHTS) { setLight(name); imgs[name] = bake(); key += hash(imgs[name].data); }
-    if (!seen.has(key)) {
-      seen.set(key, frames.length);
-      const r = bounds(imgs.day);
-      frames.push({ r, imgs: Object.fromEntries(Object.entries(imgs).map(([n, i]) => [n, crop(i, r)])) });
-    }
-    return seen.get(key);
-  }
+  // Tocadiscos: el brazo de reposo a puesto y una vuelta de disco.
+  maskAll(deck);
+  const deckReel = reel();
+  const anim = {};
+  anim.arm = [0, 1, 2].map((k) => { arm.rotation.y = ARM[k]; return deckReel.shoot(); });
+  arm.rotation.y = ARM[3];
+  anim.spin = Array.from({ length: 16 }, (_, i) => { disc.rotation.y = -i * Math.PI / 8; return deckReel.shoot(); });
+  arm.rotation.y = ARM[0];
+  disc.rotation.y = 0;
+  out.deckFrames = await deckReel.save('deck');
+
+  // El gato: cada rutina de cat.js.
+  maskAll();
+  const { frames, shoot, save: saveCat } = reel();
   function cat(mode) {
     history.replaceState(null, '', `?theme=${theme}&cat=${mode}`);
     const g = group(desk, ...CAT_AT);
@@ -322,11 +383,11 @@ export async function main() {
       zs,
       step: () => { tick(step++); return shoot(); },
       skip: () => tick(step++),
+      music: tick.setMusic,
       end: () => desk.remove(g),
     };
   }
   const times = (n, f) => Array.from({ length: n }, f);
-  const anim = {};
   const LOOP = 16;      // periodo de la cola
 
   dice = 0.999;         // que no cambie de rutina mientras graba
@@ -335,6 +396,8 @@ export async function main() {
   times(LOOP - 1, c.skip);
   anim.sit = times(LOOP, c.step);
   anim.blink = times(LOOP, () => { clock += 10_000; return c.step(); });
+  c.music(true);        // cabecea al compás
+  anim.nod = times(LOOP, c.step);
   c.end();
   const sitting = new Set([...anim.sit, ...anim.blink]);
   /** Graba hasta volver a estar sentado. */
@@ -377,23 +440,13 @@ export async function main() {
   anim.bellyOut = belly.slice(16 + LOOP * 3);
   if (anim.bellyLoop.some((f, i) => f !== belly[16 + LOOP + i])) throw new Error('el bucle de la panza no es periódico');
 
-  // Atlas por filas, de más alto a más bajo.
-  const AW = 512;
-  let x = 0, y = 0, row = 0;
-  for (const f of [...frames].sort((a, b) => b.r.h - a.r.h)) {
-    if (x + f.r.w > AW) { x = 0; y += row; row = 0; }
-    f.ax = x; f.ay = y;
-    x += f.r.w; row = Math.max(row, f.r.h);
-  }
-  for (const name in LIGHTS) {
-    const sheet = new ImageData(AW, y + row);
-    for (const f of frames) blit(sheet, f.imgs[name], f.ax, f.ay);
-    await save(`assets/${theme}/${name}/cat.png`, sheet);
-  }
-  // Cada cuadro: x, y en el atlas, ancho, alto, y posición en la escena.
-  out.frames = frames.map((f) => [f.ax, f.ay, f.r.w, f.r.h, f.r.x - OX, f.r.y - OY]);
+  out.frames = await saveCat('cat');
+  // La alfombra y, encima, el gato sentado.
+  const o = out.objects.cat, f = frames[anim.sit[0]].r;
+  const top = Math.min(o.y, f.y - OY);
+  o.h += o.y - top; o.y = top;
   out.anim = anim;
-  out.colors = Object.fromEntries(['cream', 'orange', 'rust', 'sage', 'screen', 'screen2', 'ok', 'alt', 'bad', 'num', 'str', 'gray', 'panel2', 'line'].map((k) => [k, C[k]]));
+  out.colors = Object.fromEntries(['cream', 'orange', 'rust', 'sage', 'screen', 'screen2', 'ok', 'alt', 'bad', 'num', 'str', 'gray', 'panel2', 'line', 'charcoal'].map((k) => [k, C[k]]));
   out.colors.night = theme === 'light' ? '#1d293d' : '#10102a';   // MOOD de desk.js
 
   // Icono adaptable: el gato sentado, a píxel entero y dentro de la zona segura.

@@ -39,8 +39,8 @@ class Cat(private val anim: Map<String, IntArray>, private val random: Random = 
         }
     }
 
-    /** Avanza un paso (8 por segundo). */
-    fun tick(now: Long, night: Boolean) {
+    /** Avanza un paso (8 por segundo). Con [music], sentado, cabecea al compás. */
+    fun tick(now: Long, night: Boolean, music: Boolean = false) {
         when (mode) {
             Mode.SIT -> if (now >= until) {
                 enter(if (night || random.nextFloat() < 0.45f) Mode.NAP_IN else Mode.BELLY_IN, now)
@@ -57,7 +57,7 @@ class Cat(private val anim: Map<String, IntArray>, private val random: Random = 
             Mode.SIT -> {
                 val blink = now >= blinkAt
                 if (blink) blinkAt = now + random.nextLong(3_000, 7_000)
-                at(if (blink) "blink" else "sit")
+                at(if (blink) "blink" else if (music) "nod" else "sit")
             }
             Mode.SLEEP -> sleeping(now, night)
             Mode.NAP_IN -> at("napIn")

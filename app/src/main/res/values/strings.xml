@@ -12,4 +12,15 @@
     <string name="info">INFO</string>
     <string name="full">No queda sitio en el inicio</string>
     <string name="cannot_open">No se pudo abrir %s</string>
+    <string name="show_agenda">VER MI AGENDA EN LA PARED</string>
+    <string name="folder">Cajón</string>
+    <string name="folder_name">Nombre del cajón</string>
+    <string name="nothing_to_open">No hay ninguna app para esto</string>
+    <string name="obj_window">Navegador</string>
+    <string name="obj_page">Calendario</string>
+    <string name="obj_shelf">Archivos</string>
+    <string name="obj_crt">Reloj</string>
+    <string name="obj_deck">Música: tocar para reproducir o pausar, mantener para la siguiente</string>
+    <string name="obj_cat">Todas las apps</string>
+    <string name="obj_drawers">Ajustes</string>
 </resources>

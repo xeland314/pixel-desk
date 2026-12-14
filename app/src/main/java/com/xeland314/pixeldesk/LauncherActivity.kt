@@ -1,8 +1,10 @@
 package com.xeland314.pixeldesk
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityOptions
+import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.LauncherApps
@@ -10,7 +12,10 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.AlarmClock
+import android.provider.CalendarContract
 import android.provider.MediaStore
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -19,12 +24,15 @@ import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
 
 /** La pantalla de inicio. */
-class LauncherActivity : Activity(), HomeView.Actions, DrawerView.Actions {
+class LauncherActivity : Activity(), HomeView.Actions, DrawerView.Actions, FolderView.Actions {
     private val prefs by lazy { getSharedPreferences("home", MODE_PRIVATE) }
     private lateinit var style: Style
     private lateinit var home: HomeView
     private lateinit var drawer: DrawerView
+    private lateinit var folder: FolderView
     private lateinit var apps: Apps
+    private val music by lazy { Music.get(this) }
+    private var resumed = false
     private var slots: Slots? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,11 +40,13 @@ class LauncherActivity : Activity(), HomeView.Actions, DrawerView.Actions {
         style = Style(this)
         home = HomeView(this, style, this)
         drawer = DrawerView(this, style, this)
+        folder = FolderView(this, style, this)
         val root = FrameLayout(this)
         root.addView(home)
+        root.addView(folder)
         root.addView(drawer)
         home.setOnLongClickListener {
-            startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null))
+            pickWallpaper()
             true
         }
         root.setOnApplyWindowInsetsListener { _, insets ->
@@ -50,7 +60,7 @@ class LauncherActivity : Activity(), HomeView.Actions, DrawerView.Actions {
                 View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         }
         if (Build.VERSION.SDK_INT >= 33) {
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { closeDrawer() }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         }
         apps = Apps.get(this)
         apps.listener = ::refresh
@@ -67,18 +77,35 @@ class LauncherActivity : Activity(), HomeView.Actions, DrawerView.Actions {
     /** El botón de inicio, estando ya en el inicio. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        folder.close()
         closeDrawer()
     }
 
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        // Los objetos solo responden si lo que hay detrás es la habitación.
+        val ours = WallpaperManager.getInstance(this).wallpaperInfo?.packageName == packageName
+        home.setObjects(if (ours) Scene.objects(assets, if (resources.getBoolean(R.bool.light)) "light" else "dark", style.layout) else emptyMap())
+    }
+
+    override fun onPause() {
+        resumed = false
+        super.onPause()
+    }
+
+    private fun back() = if (folder.isOpen) folder.close() else closeDrawer()
+
     override fun onStop() {
         super.onStop()
+        folder.close(animate = false)
         closeDrawer(animate = false)
     }
 
     // Donde rige el gesto predictivo llega por el callback de onCreate; aquí, en el resto.
     @SuppressLint("GestureBackNavigation")
     @Deprecated("Android antiguo")
-    override fun onBackPressed() = closeDrawer()      // y del inicio no se sale
+    override fun onBackPressed() = back()      // y del inicio no se sale
 
     private fun applyInsets(insets: WindowInsets) {
         if (Build.VERSION.SDK_INT >= 30) {
@@ -86,9 +113,11 @@ class LauncherActivity : Activity(), HomeView.Actions, DrawerView.Actions {
             val ime = insets.getInsets(WindowInsets.Type.ime())
             home.setBars(b.left, b.top, b.right, b.bottom)
             drawer.setBars(b.left, b.top, b.right, maxOf(b.bottom, ime.bottom))
+            folder.setBars(b.top, maxOf(b.bottom, ime.bottom))
         } else @Suppress("DEPRECATION") {
             home.setBars(insets.stableInsetLeft, insets.stableInsetTop, insets.stableInsetRight, insets.stableInsetBottom)
             drawer.setBars(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            folder.setBars(insets.systemWindowInsetTop, insets.systemWindowInsetBottom)
         }
     }
 
@@ -109,6 +138,10 @@ class LauncherActivity : Activity(), HomeView.Actions, DrawerView.Actions {
         val byKey = apps.list.associateBy { it.key }
         slots.retain { it in byKey }               // desinstaladas
         home.show(slots, byKey)
+        folder.at?.let { at ->
+            val f = slots[at] as? Folder
+            if (f == null) folder.close(animate = false) else folder.show(f.keys.mapNotNull(byKey::get))
+        }
     }
 
     /** La primera vez, el dock lleva teléfono, mensajes, navegador y cámara. */
@@ -123,7 +156,7 @@ class LauncherActivity : Activity(), HomeView.Actions, DrawerView.Actions {
         for (i in intents) {
             val pkg = packageManager.resolveActivity(i, 0)?.activityInfo?.packageName ?: continue
             val app = apps.list.firstOrNull { !it.work && it.component.packageName == pkg } ?: continue
-            slots.put(app.key, Spot(true, x++, 0))
+            slots.drop(One(app.key), Spot(true, x++, 0))
         }
     }
 
@@ -153,33 +186,119 @@ class LauncherActivity : Activity(), HomeView.Actions, DrawerView.Actions {
 
     override fun openDrawer() {
         drawer.open()
-        // Tapado: que ni el foco ni el lector de pantalla entren ahí.
-        home.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        home.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        hideHome(true)
     }
 
     override fun closeDrawer() = closeDrawer(animate = true)
 
     private fun closeDrawer(animate: Boolean) {
         drawer.close(animate)
-        home.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-        home.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+        hideHome(false)
     }
 
-    override fun drop(drag: Drag, to: Spot) {
+    override fun drawerCovers(covers: Boolean) { PixelDeskWallpaper.covered = covers }
+
+    override fun drop(drag: Drag, to: Spot, merge: Boolean) {
         val slots = slots ?: return
-        if (!slots.put(drag.app.key, to, drag.from)) Toast.makeText(this, R.string.full, Toast.LENGTH_SHORT).show()
+        if (!slots.drop(drag.item, to, drag.from, drag.inside, merge)) Toast.makeText(this, R.string.full, Toast.LENGTH_SHORT).show()
         save()
         refresh()
     }
 
     override fun remove(drag: Drag) {
-        drag.from?.let { slots?.remove(it) }
+        val from = drag.from ?: return
+        if (drag.inside && drag.item is One) slots?.take(from, drag.item.key) else slots?.remove(from)
         save()
         refresh()
     }
 
+    // ── Carpetas ──
+    override fun openFolder(at: Spot) {
+        val f = slots?.get(at) as? Folder ?: return
+        val byKey = apps.list.associateBy { it.key }
+        folder.open(at, f.name, f.keys.mapNotNull(byKey::get))
+        hideHome(true)
+    }
+
+    override fun folderClosed(at: Spot, name: String) {
+        hideHome(false)
+        val f = slots?.get(at) as? Folder ?: return
+        if (f.name == name.trim()) return
+        slots?.rename(at, name)
+        save()
+        refresh()
+    }
+
+    /** Con algo encima, ni el foco ni el lector de pantalla entran en el inicio. */
+    private fun hideHome(hide: Boolean) {
+        home.importantForAccessibility = if (hide) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        home.descendantFocusability = if (hide) ViewGroup.FOCUS_BLOCK_DESCENDANTS else ViewGroup.FOCUS_BEFORE_DESCENDANTS
+    }
+
+    // ── Objetos de la escena ──
+    override fun touch(id: String, from: View) {
+        when (id) {
+            "cat" -> openDrawer()
+            "deck" -> playOrOpen()
+            "page" -> openCalendar()
+            "crt" -> openClock(from)
+            "window" -> openAny(main(Intent.CATEGORY_APP_BROWSER))
+            "shelf" -> openAny(main(CATEGORY_APP_FILES), Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"))
+            "drawers" -> openAny(Intent(Settings.ACTION_SETTINGS))
+        }
+    }
+
+    override fun hold(id: String) = if (id == "deck") music.next() else pickWallpaper()
+
+    /** Reproduce o pausa; si nadie responde, abre la app de música. */
+    private fun playOrOpen() {
+        val wasPlaying = music.playing
+        music.toggle()
+        if (!wasPlaying) home.postDelayed({ if (resumed && !music.playing) openAny(main(Intent.CATEGORY_APP_MUSIC)) }, 1500)
+    }
+
+    private fun openCalendar() {
+        // Se pregunta una vez; con un no, el calendario solo da la fecha.
+        if (!Agenda.get(this).allowed && !prefs.getBoolean(ASKED, false)) {
+            prefs.edit().putBoolean(ASKED, true).apply()
+            requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), 1)
+            return
+        }
+        val now = CalendarContract.CONTENT_URI.buildUpon().appendPath("time").appendPath(System.currentTimeMillis().toString()).build()
+        openAny(Intent(Intent.ACTION_VIEW, now), main(Intent.CATEGORY_APP_CALENDAR))
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        Agenda.get(this).refresh(force = true)
+    }
+
+    /** La app que atiende las alarmas es la del reloj. */
+    private fun openClock(from: View) {
+        val pkg = packageManager.resolveActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS), 0)?.activityInfo?.packageName
+        val app = apps.list.firstOrNull { !it.work && it.component.packageName == pkg }
+        if (app != null) launch(app, from) else Toast.makeText(this, R.string.nothing_to_open, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun pickWallpaper() = startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null))
+
+    private fun main(category: String) = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, category)
+
+    /** Abre el primero que alguna app atienda. */
+    private fun openAny(vararg intents: Intent) {
+        for (i in intents) {
+            try {
+                return startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: ActivityNotFoundException) {
+                continue
+            }
+        }
+        Toast.makeText(this, R.string.nothing_to_open, Toast.LENGTH_SHORT).show()
+    }
+
     private companion object {
         const val KEY = "slots"
+        const val ASKED = "asked_calendar"
+        const val CATEGORY_APP_FILES = "android.intent.category.APP_FILES"      // Intent.* desde Android 10
     }
 }

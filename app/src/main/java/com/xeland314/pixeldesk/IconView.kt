@@ -11,22 +11,28 @@ import android.text.TextPaint
 import android.text.TextUtils
 import android.view.View
 
-/** Una app: su icono y, en la cuadrícula, su nombre. */
+/** Una app o carpeta: su icono y, en la cuadrícula, su nombre. */
 @SuppressLint("ViewConstructor")
 class IconView(context: Context, private val style: Style, private val named: Boolean, private val halo: Boolean) : View(context) {
     private val text = TextPaint(style.paint(style.term, style.termSize))
     private val edge = android.graphics.Paint()
     private val fill = android.graphics.Paint()
     private val dst = Rect()
-    private var label: CharSequence = ""
+    private var name = ""
+    private var label: CharSequence = ""      // el nombre, recortado a lo que cabe
+    private var icon: Icon? = null
+    private var work = false
 
-    var app: App? = null
-        set(value) {
-            field = value
-            contentDescription = value?.label
-            label = ""
-            invalidate()
-        }
+    fun show(app: App) = show(app.label, app.icon, app.work)
+
+    fun show(name: String, icon: Icon?, work: Boolean = false) {
+        this.name = name
+        this.icon = icon
+        this.work = work
+        contentDescription = name
+        label = ""
+        invalidate()
+    }
 
     init {
         isClickable = true
@@ -43,14 +49,13 @@ class IconView(context: Context, private val style: Style, private val named: Bo
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { label = "" }
 
     override fun onDraw(canvas: Canvas) {
-        val app = app ?: return
         val u = style.u
         val lit = isPressed || isFocused
         val x = iconLeft()
         // Al pulsar salta un píxel y se contornea en naranja, como en la escena.
         drawIcon(canvas, x, if (lit) 0 else u, lit)
         if (!named) return
-        if (label.isEmpty()) label = TextUtils.ellipsize(app.label, text, (width - 2 * u).toFloat(), TextUtils.TruncateAt.END)
+        if (label.isEmpty()) label = TextUtils.ellipsize(name, text, (width - 2 * u).toFloat(), TextUtils.TruncateAt.END)
         val cx = (width / 2).toFloat()
         val base = (u + style.icon + 3 * u - text.ascent().toInt()).toFloat()
         if (halo) {
@@ -66,9 +71,8 @@ class IconView(context: Context, private val style: Style, private val named: Bo
     private fun iconLeft() = style.snap(left + (width - style.icon) / 2) - left
 
     private fun drawIcon(canvas: Canvas, x: Int, y: Int, lit: Boolean) {
-        val app = app ?: return
         dst.set(x, y, x + style.icon, y + style.icon)
-        val icon = app.icon
+        val icon = icon
         if (icon == null) {
             fill.color = style.line
             dst.inset(2 * style.u, 2 * style.u)
@@ -78,7 +82,7 @@ class IconView(context: Context, private val style: Style, private val named: Bo
         edge.colorFilter = PorterDuffColorFilter(if (lit) style.accent else style.outline, PorterDuff.Mode.SRC_IN)
         canvas.drawBitmap(icon.edge, null, dst, edge)
         canvas.drawBitmap(icon.art, null, dst, null)
-        if (app.work) {
+        if (work) {
             val s = 6 * style.u
             fill.color = style.outline
             canvas.drawRect((dst.right - s).toFloat(), (dst.bottom - s).toFloat(), dst.right.toFloat(), dst.bottom.toFloat(), fill)
@@ -98,5 +102,9 @@ class IconView(context: Context, private val style: Style, private val named: Bo
     }
 }
 
-/** Lo que se arrastra: una app y el hueco de donde sale, o null si es del cajón. */
-class Drag(val app: App, val from: Spot?)
+/**
+ * Lo que se arrastra: sale del hueco [from], o del cajón de apps si es null;
+ * con [inside], de dentro de la carpeta de ese hueco. [app] es null si es una
+ * carpeta entera.
+ */
+class Drag(val item: Item, val app: App?, val from: Spot?, val inside: Boolean = false)
