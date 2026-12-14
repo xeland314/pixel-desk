@@ -4,6 +4,8 @@ La habitación de [pixel-desk](https://github.com/xeland314/pixel-desk) en
 Android: un fondo animado con la mesa, el gato y un CRT que da la hora, y una
 pantalla de inicio a juego. Se pueden usar juntos o por separado.
 
+![El inicio de día con música sonando, una carpeta abierta como un cajón, y el tema claro al anochecer](docs/captura.png)
+
 ## El fondo
 
 - **Sigue la hora.** Día, atardecer y noche, con el flexo encendido y el cielo
@@ -97,3 +99,10 @@ node tools/export/export.mjs       # necesita Chrome y Node 22
 
 Busca pixel-desk en `../this_pc/pixel-desk`; se cambia con `PIXEL_DESK=/ruta`.
 La miniatura (`drawable-nodpi/thumbnail.png`) es una captura y no se regenera sola.
+
+## Licencia
+
+El código es [MIT](LICENSE). Las fuentes de `app/src/main/res/font` son de sus
+autores y van con la [SIL Open Font License 1.1](https://openfontlicense.org):
+[VT323](https://github.com/phoikoi/VT323), de Peter Hull, y
+[Silkscreen](https://github.com/googlefonts/silkscreen), de Jason Kottke.
