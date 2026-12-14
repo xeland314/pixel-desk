@@ -27,6 +27,9 @@ class Scene(private val assets: AssetManager, private val theme: String, val lay
 
     private val still = Bitmap.createBitmap(layout.w, layout.h, Bitmap.Config.ARGB_8888)
     private val stillCanvas = Canvas(still)
+    /** Pared y suelo sin nada: los demás cuartos. Le sobra un periodo de la rejilla. */
+    val bare: Bitmap = Bitmap.createBitmap(layout.w + TILE, layout.h, Bitmap.Config.ARGB_8888)
+    private val bareCanvas = Canvas(bare)
     /** Cuadro terminado, en píxeles de escena. */
     val frame: Bitmap = Bitmap.createBitmap(layout.w, layout.h, Bitmap.Config.ARGB_8888)
     private val frameCanvas = Canvas(frame)
@@ -47,7 +50,8 @@ class Scene(private val assets: AssetManager, private val theme: String, val lay
         light = next
         this.hour = hour
         loaded.keys.retainAll(setOf(next.from, next.to))
-        eachLight { s -> drawRoom(s) }
+        eachLight { s -> drawRoom(bareCanvas, s) }
+        stillCanvas.drawBitmap(bare, 0f, 0f, null)
         // El cielo y la hoja van detrás del sprite de la pared, que tiene ahí huecos.
         spec.getJSONObject("sky").point().let { (x, y) ->
             stillCanvas.at(layout.x + x, layout.y + y + layout.wallShift) { pixels.sky(it, hour) }
@@ -98,24 +102,24 @@ class Scene(private val assets: AssetManager, private val theme: String, val lay
         }
     }
 
-    private fun drawRoom(s: Sprites) {
+    private fun drawRoom(c: Canvas, s: Sprites) {
         // Columna de 8 px que se repite, en fase con el centro de la mesa.
         val y = layout.y + spec.getJSONObject("room").getInt("y")
-        var x = layout.x % 8 - 8
-        while (x < layout.w) {
-            stillCanvas.drawBitmap(s.room, x.toFloat(), y.toFloat(), paint)
-            x += 8
+        var x = layout.x % TILE - TILE
+        while (x < bare.width) {
+            c.drawBitmap(s.room, x.toFloat(), y.toFloat(), paint)
+            x += TILE
         }
         // Pantallas más altas que el sprite: se repite la rejilla hacia arriba.
         var top = y
         while (top > 0) {
-            top -= 8
-            src.set(0, 0, 8, 8)
-            x = layout.x % 8 - 8
-            while (x < layout.w) {
-                dst.set(x, top, x + 8, top + 8)
-                stillCanvas.drawBitmap(s.room, src, dst, paint)
-                x += 8
+            top -= TILE
+            src.set(0, 0, TILE, TILE)
+            x = layout.x % TILE - TILE
+            while (x < bare.width) {
+                dst.set(x, top, x + TILE, top + TILE)
+                c.drawBitmap(s.room, src, dst, paint)
+                x += TILE
             }
         }
     }
@@ -142,6 +146,9 @@ class Scene(private val assets: AssetManager, private val theme: String, val lay
     private fun JSONObject.point() = getInt("x") to getInt("y")
 
     companion object {
+        /** Periodo de la rejilla de la pared y el suelo. */
+        const val TILE = 8
+
         /** Los objetos que se pueden tocar, en píxeles de escena sobre la pantalla. */
         fun objects(assets: AssetManager, theme: String, layout: Layout): Map<String, Rect> {
             val o = JSONObject(assets.open("$theme/scene.json").use { it.readBytes().decodeToString() }).getJSONObject("objects")

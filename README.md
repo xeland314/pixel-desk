@@ -36,7 +36,16 @@ pantalla de inicio a juego. Se pueden usar juntos o por separado.
   cajón para ponerle nombre y arrastra una app fuera para sacarla.
 - **Cajón de apps.** Desliza hacia arriba o toca la flecha. Al buscar, Intro
   abre el primer resultado. Mantén pulsada una app para llevarla al inicio.
-- Mantén pulsado el fondo para cambiarlo.
+- **Más cuartos.** Desliza de lado para pasar al siguiente, con la pared libre
+  para iconos y widgets. Siempre hay uno vacío al final, hasta cinco; el dock es
+  el mismo en todos. Para llevar algo a otro cuarto, arrástralo al borde de la
+  pantalla. El botón de inicio vuelve a la mesa.
+- **Widgets de otras apps**, cada uno en su marco. Mantén pulsado el fondo y
+  elige **Colgar un widget**, o usa el «añadir widget» de la propia app. Para
+  moverlo o quitarlo, mantenlo pulsado. Si lo sueltas sin moverlo, o lo llevas a
+  **Ajustar**, puedes cambiarle el tamaño, abrir sus opciones y **pixelarlo**
+  (desde Android 9).
+- **Cambiar el fondo** también está al mantenerlo pulsado.
 
 Con el fondo de pixel-desk puesto, los objetos también responden:
 
@@ -52,8 +61,6 @@ Con el fondo de pixel-desk puesto, los objetos también responden:
 
 Algunos fabricantes (ZTE, por ejemplo) no dejan que una app despierte a otra. Ahí,
 si x314 music está cerrada, el tocadiscos la abre en pantalla y empieza a sonar.
-
-Por ahora tiene una sola página y no admite widgets de otras apps.
 
 ## Instalar
 
@@ -81,12 +88,15 @@ volver a tu inicio anterior: Ajustes → Apps → Apps predeterminadas.
 | `Pixels.kt` | lo que se dibuja en vivo: reloj, cielo, calendario, notas y las «Z» |
 | `Text35.kt` | la letra de 3×5 de la escena |
 | `LauncherActivity.kt` | el inicio: une las vistas, guarda los huecos y abre apps |
-| `HomeView.kt`, `DrawerView.kt`, `FolderView.kt` | cuadrícula y dock, cajón de apps, y carpeta abierta |
+| `HomeView.kt`, `FolderView.kt` | cuartos, cuadrícula y dock, y carpeta abierta |
+| `SheetView.kt`, `DrawerView.kt`, `PickerView.kt` | el panel que sube desde abajo: cajón de apps y cajón de widgets |
+| `Widgets.kt`, `PinActivity.kt` | trato con Android para colgar widgets, desde el inicio o desde otra app |
+| `WidgetFrame.kt`, `AdjustView.kt` | el marco de un widget y sus ajustes |
 | `AppGrid.kt`, `IconView.kt` | rejilla de apps y cada icono |
-| `Slots.kt` | qué app o carpeta hay en cada hueco |
+| `Slots.kt` | qué app, carpeta o widget hay en cada hueco de cada cuarto |
 | `Apps.kt` | apps instaladas y caché de iconos |
 | `PixelArt.kt` | de icono a pixel-art |
-| `Style.kt` | medidas, letras y colores |
+| `Style.kt`, `Buttons.kt` | medidas, letras, colores y botones |
 
 ### Sprites
 

@@ -39,6 +39,19 @@
             </intent-filter>
         </activity>
 
+        <!-- El «añadir widget» de las propias apps. -->
+        <activity
+            android:name=".PinActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/Pin">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_APPWIDGET" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- El icono de la app: poner el fondo y elegirla como inicio. -->
         <activity
             android:name=".MainActivity"

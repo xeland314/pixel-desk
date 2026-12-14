@@ -41,7 +41,6 @@ class AppGrid(
         numColumns = columns
         selector = ColorDrawable(0)
         isVerticalScrollBarEnabled = false
-        clipToPadding = false
         adapter = cells
     }
 }

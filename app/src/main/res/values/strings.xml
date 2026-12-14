@@ -23,4 +23,18 @@
     <string name="obj_deck">Música: tocar para reproducir o pausar, mantener para la siguiente</string>
     <string name="obj_cat">Todas las apps</string>
     <string name="obj_drawers">Correo</string>
+    <string name="hang_widget">COLGAR UN WIDGET</string>
+    <string name="change_wallpaper">CAMBIAR EL FONDO</string>
+    <string name="search_widget">Buscar widget</string>
+    <string name="work">trabajo</string>
+    <string name="adjust">AJUSTAR</string>
+    <string name="pixelate">PIXELAR</string>
+    <string name="unpixelate">SIN PIXELAR</string>
+    <string name="options">OPCIONES</string>
+    <string name="done">LISTO</string>
+    <string name="hang">COLGAR</string>
+    <string name="cancel">CANCELAR</string>
+    <string name="pin_widget">¿Colgar «%s» en la pared?</string>
+    <string name="pinned">Ya está en el cuarto de al lado</string>
+    <string name="widget_gone">No disponible</string>
 </resources>

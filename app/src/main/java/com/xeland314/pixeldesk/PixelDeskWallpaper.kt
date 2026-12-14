@@ -36,6 +36,9 @@ class PixelDeskWallpaper : WallpaperService() {
         private val step = Runnable { onStep() }
         private val power = getSystemService(PowerManager::class.java)
         private val matrix = Matrix()
+        /** Píxeles de escena que se ha apartado la vista; en el bloqueo y la vista previa, ninguno. */
+        private val shift get() = if (locked || isPreview) 0 else pan
+        private val away get() = scene?.let { shift >= it.layout.w } ?: false
 
         private var width = 0
         private var height = 0
@@ -45,6 +48,7 @@ class PixelDeskWallpaper : WallpaperService() {
         private var hiddenAt = NEVER
         private var deck: Deck? = null
         private var drawn: Shown? = null   // lo que hay en pantalla
+        private var composed: Shown? = null   // lo que hay en el cuadro de la escena
         private var running = false
         private var steps = 0
         private var locked = true          // bloqueado: los eventos no se enseñan
@@ -93,15 +97,26 @@ class PixelDeskWallpaper : WallpaperService() {
             if (run) {
                 agenda.refresh()
                 steps = 0
-                resumeCat()
                 onStep()
             } else {
-                hiddenAt = SystemClock.elapsedRealtime()
+                if (hiddenAt == SEEN) hiddenAt = SystemClock.elapsedRealtime()
                 // Que al encender bloqueado no asome el último cuadro con el evento.
                 if (!isVisible) {
                     locked = true
                     render(force = false)
                 }
+            }
+        }
+
+        /** El inicio ha movido la vista. */
+        fun look() {
+            if (!running) return
+            locked = keyguard.isKeyguardLocked
+            val wasAway = drawn?.let { d -> scene?.let { d.shift >= it.layout.w } } ?: false
+            render(force = false)
+            if (wasAway != away) {
+                handler.removeCallbacks(step)
+                handler.postDelayed(step, STEP_MS)
             }
         }
 
@@ -113,6 +128,7 @@ class PixelDeskWallpaper : WallpaperService() {
             val layout = Layout.fit(width, height)
             if (scene?.layout == layout && sceneTheme == theme()) return
             sceneTheme = theme()
+            composed = null
             scene = Scene(assets, sceneTheme, layout).also {
                 if (cat == null) {
                     cat = Cat(it.anim)
@@ -120,7 +136,6 @@ class PixelDeskWallpaper : WallpaperService() {
                     resumeCat()
                 }
             }
-            matrix.setScale(layout.scale.toFloat(), layout.scale.toFloat())
             render(force = true)
         }
 
@@ -129,12 +144,21 @@ class PixelDeskWallpaper : WallpaperService() {
             val hidden = if (hiddenAt == NEVER) Long.MAX_VALUE else now - hiddenAt
             val c = cat ?: return
             c.resume(now, Cat.isNight(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)), hidden)
-            hiddenAt = now
+            hiddenAt = SEEN
         }
 
         private fun onStep() {
             if (!running) return
             if (steps++ % 8 == 0) locked = keyguard.isKeyguardLocked
+            if (away) {
+                // Desde otro cuarto no se ve nada que se mueva: basta con seguir la luz.
+                if (hiddenAt == SEEN) hiddenAt = SystemClock.elapsedRealtime()
+                render(force = false)
+                steps = 0
+                handler.postDelayed(step, AWAY_MS)
+                return
+            }
+            if (hiddenAt != SEEN) resumeCat()
             // En ahorro de energía el gato se queda quieto y solo avanza el reloj.
             val saving = power.isPowerSaveMode
             render(force = false, animate = !saving)
@@ -163,28 +187,48 @@ class PixelDeskWallpaper : WallpaperService() {
                 deck.tick(music.playing)
             }
             val relit = scene.setTime(hour, minute, page(hour, minute))
-            if (relit) notifyColorsChanged()
+            if (relit) {
+                composed = null
+                notifyColorsChanged()
+            }
 
             // Si el paso se vería igual que el anterior, no se toca la pantalla.
             val cursor = !animate || time.get(Calendar.SECOND) % 2 == 0
             val z = if (cat.z < 0) -1 else cat.z / 2          // las «Z» suben cada 2 pasos
-            val now = Shown(minute, cursor, cat.frame, z, deck.frame, deck.notes)
+            val shift = shift
+            val near = shift < scene.layout.w
+            val now = if (near) Shown(shift, minute, cursor, cat.frame, z, deck.frame, deck.notes) else Shown(shift)
             if (!force && !relit && now == drawn) return
 
-            scene.draw(cat, deck, hour, minute, cursor)
+            // Al deslizar entre cuartos se repite el mismo cuadro en otro sitio.
+            if (near && (force || now.copy(shift = composed?.shift ?: -1) != composed)) {
+                scene.draw(cat, deck, hour, minute, cursor)
+                composed = now
+            }
             val holder = surfaceHolder
             if (!holder.surface.isValid) return
             val canvas = holder.lockHardwareCanvas() ?: return
             try {
-                canvas.drawBitmap(scene.frame, matrix, null)   // sin filtro: píxeles duros
+                // Sin filtro: píxeles duros. La pared vacía sigue la rejilla de la habitación.
+                if (shift > 0) canvas.drawBitmap(scene.bare, at(-(shift % Scene.TILE)), null)
+                if (near) canvas.drawBitmap(scene.frame, at(-shift), null)
                 drawn = now
             } finally {
                 holder.unlockCanvasAndPost(canvas)
             }
         }
+
+        private fun at(x: Int) = matrix.apply {
+            val s = scene!!.layout.scale.toFloat()
+            setTranslate(x.toFloat(), 0f)
+            postScale(s, s)
+        }
     }
 
-    private data class Shown(val minute: Int, val cursor: Boolean, val cat: Int, val z: Int, val deck: Int, val notes: List<Deck.Note>)
+    private data class Shown(
+        val shift: Int, val minute: Int = 0, val cursor: Boolean = false, val cat: Int = 0, val z: Int = 0,
+        val deck: Int = 0, val notes: List<Deck.Note> = emptyList(),
+    )
 
     companion object {
         private val engines = mutableSetOf<RoomEngine>()
@@ -205,8 +249,18 @@ class PixelDeskWallpaper : WallpaperService() {
                 for (e in engines) e.update()
             }
 
+        /** Píxeles de escena que el inicio ha apartado la vista hacia los otros cuartos. */
+        var pan = 0
+            set(value) {
+                field = value
+                for (e in engines) e.look()
+            }
+
         private const val STEP_MS = 125L
+        private const val AWAY_MS = 1_000L
         private const val SAVING_MS = 5_000L
         private const val NEVER = -1L
+        /** El gato está a la vista. */
+        private const val SEEN = -2L
     }
 }

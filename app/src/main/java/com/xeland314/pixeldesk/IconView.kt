@@ -105,6 +105,6 @@ class IconView(context: Context, private val style: Style, private val named: Bo
 /**
  * Lo que se arrastra: sale del hueco [from], o del cajón de apps si es null;
  * con [inside], de dentro de la carpeta de ese hueco. [app] es null si es una
- * carpeta entera.
+ * carpeta entera o un widget, que además recuerda por dónde se sujetó.
  */
-class Drag(val item: Item, val app: App?, val from: Spot?, val inside: Boolean = false)
+class Drag(val item: Item, val app: App?, val from: Spot?, val inside: Boolean = false, val grabX: Int = 0, val grabY: Int = 0)

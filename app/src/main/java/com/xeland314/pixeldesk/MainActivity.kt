@@ -7,14 +7,9 @@ import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
-import android.content.res.ColorStateList
-import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.InsetDrawable
-import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -59,19 +54,8 @@ class MainActivity : Activity() {
         Agenda.get(this).refresh(force = true)
     }
 
-    private fun button(text: Int, action: () -> Unit) = Button(this, null, 0).apply {
-        val u = style.u
-        setText(text)
-        typeface = style.display
-        paint.isAntiAlias = false
-        gravity = Gravity.CENTER
-        setTextSize(TypedValue.COMPLEX_UNIT_PX, style.displaySize)
-        setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf(android.R.attr.state_pressed), intArrayOf()),
-            intArrayOf(style.muted, style.accent, style.ink)))
-        background = LayerDrawable(arrayOf(ColorDrawable(style.accent), InsetDrawable(ColorDrawable(style.panel), u)))
-        setPadding(4 * u, 6 * u, 4 * u, 6 * u)
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = 6 * u }
-        setOnClickListener { action() }
+    private fun button(text: Int, action: () -> Unit) = pixelButton(this, style, text, action).apply {
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = 6 * style.u }
     }
 
     private fun setWallpaper() {
