@@ -3,4 +3,13 @@
     <string name="app_name">Pixel Desk</string>
     <string name="description">Una habitación en pixel-art con un gato, que sigue la hora del día.</string>
     <string name="no_live_wallpapers">Este dispositivo no admite fondos animados</string>
+    <string name="set_wallpaper">PONER EL FONDO</string>
+    <string name="set_home">USAR COMO INICIO</string>
+    <string name="is_home">YA ES TU INICIO</string>
+    <string name="open_drawer">Todas las apps</string>
+    <string name="search">Buscar app</string>
+    <string name="remove">QUITAR</string>
+    <string name="info">INFO</string>
+    <string name="full">No queda sitio en el inicio</string>
+    <string name="cannot_open">No se pudo abrir %s</string>
 </resources>

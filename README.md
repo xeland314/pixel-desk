@@ -1,7 +1,10 @@
 # pixel-desk-android
 
-La habitación de [pixel-desk](https://github.com/xeland314/pixel-desk) como
-fondo animado de Android: la mesa, el gato y un CRT que da la hora.
+La habitación de [pixel-desk](https://github.com/xeland314/pixel-desk) en
+Android: un fondo animado con la mesa, el gato y un CRT que da la hora, y una
+pantalla de inicio a juego. Se pueden usar juntos o por separado.
+
+## El fondo
 
 - **Sigue la hora.** Día, atardecer y noche, con el flexo encendido y el cielo
   de la ventana a juego.
@@ -14,6 +17,20 @@ fondo animado de Android: la mesa, el gato y un CRT que da la hora.
   nada cambia y se para del todo cuando no se ve. Con el ahorro de energía el
   gato se queda quieto y solo avanza el reloj.
 
+## El inicio
+
+- **Iconos en pixel-art.** Los de cualquier app se convierten en el propio
+  móvil, con el método de `theme/icons.py`. Un píxel de icono mide lo mismo que
+  uno del fondo.
+- **Cuadrícula y dock.** Mantén pulsado un icono para moverlo; si lo sueltas
+  sobre otro, se intercambian. Arriba aparecen **Quitar** e **Info** (desde ahí
+  se desinstala).
+- **Cajón de apps.** Desliza hacia arriba o toca la flecha. Al buscar, Intro
+  abre el primer resultado. Mantén pulsada una app para llevarla al inicio.
+- Mantén pulsado el fondo para cambiarlo.
+
+Por ahora tiene una sola página, sin carpetas ni widgets.
+
 ## Instalar
 
 Android 8.1 o posterior.
@@ -22,7 +39,8 @@ Android 8.1 o posterior.
 ./gradlew installDebug
 ```
 
-Al abrir la app sale la vista previa del sistema para ponerlo de fondo.
+Al abrir la app hay dos botones: poner el fondo y usarla como inicio. Para
+volver a tu inicio anterior: Ajustes → Apps → Apps predeterminadas.
 
 ## Cómo está hecho
 
@@ -34,6 +52,12 @@ Al abrir la app sale la vista previa del sistema para ponerlo de fondo.
 | `Light.kt` | qué luces se mezclan a cada hora, en octavos |
 | `Layout.kt` | escala entera y encaje en cualquier proporción |
 | `Pixels.kt` | lo que se dibuja en vivo: reloj, cielo y las «Z» |
+| `LauncherActivity.kt` | el inicio: une las vistas, guarda los huecos y abre apps |
+| `HomeView.kt`, `DrawerView.kt`, `IconView.kt` | cuadrícula y dock, cajón, y cada icono |
+| `Slots.kt` | qué app hay en cada hueco |
+| `Apps.kt` | apps instaladas y caché de iconos |
+| `PixelArt.kt` | de icono a pixel-art |
+| `Style.kt` | medidas, letras y colores |
 
 ### Sprites
 
