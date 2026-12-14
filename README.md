@@ -41,12 +41,15 @@ Con el fondo de pixel-desk puesto, los objetos también responden:
 | Objeto | Al tocarlo |
 |---|---|
 | Gato | todas las apps |
-| Tocadiscos | reproduce o pausa; mantenido, siguiente canción |
+| Tocadiscos | pausa lo que suene o sigue con [x314 music](https://github.com/xeland314/x314_music); mantenido, siguiente canción |
 | Calendario | pide permiso la primera vez; luego abre tu calendario |
-| CRT | reloj y alarmas |
+| CRT | buscar en Google |
 | Ventana | navegador |
 | Repisa | archivos |
-| Cajones de la mesa | ajustes |
+| Cajones de la mesa | correo |
+
+Algunos fabricantes (ZTE, por ejemplo) no dejan que una app despierte a otra. Ahí,
+si x314 music está cerrada, el tocadiscos la abre en pantalla y empieza a sonar.
 
 Por ahora tiene una sola página y no admite widgets de otras apps.
 
@@ -69,6 +72,7 @@ volver a tu inicio anterior: Ajustes → Apps → Apps predeterminadas.
 | `Scene.kt` | compone los sprites; lo quieto se guarda y solo se rehace si cambia la luz |
 | `Cat.kt` | rutinas del gato |
 | `Deck.kt`, `Music.kt` | el tocadiscos, y saber si suena música y manejarla |
+| `Player.kt` | arrancar x314 music donde se quedó |
 | `Agenda.kt` | próximos eventos y la hoja del calendario |
 | `Light.kt` | qué luces se mezclan a cada hora, en octavos |
 | `Layout.kt` | escala entera y encaje en cualquier proporción |

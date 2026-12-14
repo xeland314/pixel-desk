@@ -19,8 +19,8 @@
     <string name="obj_window">Navegador</string>
     <string name="obj_page">Calendario</string>
     <string name="obj_shelf">Archivos</string>
-    <string name="obj_crt">Reloj</string>
+    <string name="obj_crt">Buscar en Google</string>
     <string name="obj_deck">Música: tocar para reproducir o pausar, mantener para la siguiente</string>
     <string name="obj_cat">Todas las apps</string>
-    <string name="obj_drawers">Ajustes</string>
+    <string name="obj_drawers">Correo</string>
 </resources>

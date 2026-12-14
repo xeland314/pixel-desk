@@ -21,7 +21,8 @@ class Music private constructor(context: Context) {
         }, Handler(Looper.getMainLooper()))
     }
 
-    fun toggle() = press(if (playing) KeyEvent.KEYCODE_MEDIA_PAUSE else KeyEvent.KEYCODE_MEDIA_PLAY)
+    fun play() = press(KeyEvent.KEYCODE_MEDIA_PLAY)
+    fun pause() = press(KeyEvent.KEYCODE_MEDIA_PAUSE)
     fun next() = press(KeyEvent.KEYCODE_MEDIA_NEXT)
 
     private fun press(code: Int) {

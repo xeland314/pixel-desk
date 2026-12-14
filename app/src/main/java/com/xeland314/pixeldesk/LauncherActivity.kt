@@ -4,7 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityOptions
-import android.app.WallpaperManager
+import android.app.SearchManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.LauncherApps
@@ -12,10 +12,8 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.MediaStore
-import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -32,6 +30,7 @@ class LauncherActivity : Activity(), HomeView.Actions, DrawerView.Actions, Folde
     private lateinit var folder: FolderView
     private lateinit var apps: Apps
     private val music by lazy { Music.get(this) }
+    private val player by lazy { Player(applicationContext) }
     private var resumed = false
     private var slots: Slots? = null
 
@@ -54,6 +53,8 @@ class LauncherActivity : Activity(), HomeView.Actions, DrawerView.Actions, Folde
             insets
         }
         setContentView(root)
+        // Con los tres botones, Android pondría una franja clara detrás de ellos.
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         if (Build.VERSION.SDK_INT >= 30) @Suppress("DEPRECATION") window.setDecorFitsSystemWindows(false)
         else @Suppress("DEPRECATION") {
             root.systemUiVisibility = root.systemUiVisibility or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
@@ -64,6 +65,7 @@ class LauncherActivity : Activity(), HomeView.Actions, DrawerView.Actions, Folde
         }
         apps = Apps.get(this)
         apps.listener = ::refresh
+        PixelDeskWallpaper.onActive = ::showObjects
         refresh()
         apps.reload()
     }
@@ -71,6 +73,8 @@ class LauncherActivity : Activity(), HomeView.Actions, DrawerView.Actions, Folde
     override fun onDestroy() {
         // Al recrearse, la actividad nueva ya puso el suyo.
         if (apps.listener == ::refresh) apps.listener = null
+        if (PixelDeskWallpaper.onActive == ::showObjects) PixelDeskWallpaper.onActive = null
+        player.cancel()
         super.onDestroy()
     }
 
@@ -84,9 +88,12 @@ class LauncherActivity : Activity(), HomeView.Actions, DrawerView.Actions, Folde
     override fun onResume() {
         super.onResume()
         resumed = true
-        // Los objetos solo responden si lo que hay detrás es la habitación.
-        val ours = WallpaperManager.getInstance(this).wallpaperInfo?.packageName == packageName
-        home.setObjects(if (ours) Scene.objects(assets, if (resources.getBoolean(R.bool.light)) "light" else "dark", style.layout) else emptyMap())
+        showObjects()
+    }
+
+    /** Los objetos solo responden si lo que hay detrás es la habitación. */
+    private fun showObjects() {
+        home.setObjects(if (PixelDeskWallpaper.active) Scene.objects(assets, if (resources.getBoolean(R.bool.light)) "light" else "dark", style.layout) else emptyMap())
     }
 
     override fun onPause() {
@@ -149,7 +156,7 @@ class LauncherActivity : Activity(), HomeView.Actions, DrawerView.Actions, Folde
         val intents = listOf(
             Intent(Intent.ACTION_DIAL),
             Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
-            Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")),
+            WEB,
             Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
         )
         var x = 0
@@ -236,26 +243,34 @@ class LauncherActivity : Activity(), HomeView.Actions, DrawerView.Actions, Folde
     }
 
     // ── Objetos de la escena ──
-    override fun touch(id: String, from: View) {
+    override fun touch(id: String) {
         when (id) {
             "cat" -> openDrawer()
-            "deck" -> playOrOpen()
+            "deck" -> playOrPause()
             "page" -> openCalendar()
-            "crt" -> openClock(from)
-            "window" -> openAny(main(Intent.CATEGORY_APP_BROWSER))
-            "shelf" -> openAny(main(CATEGORY_APP_FILES), Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"))
-            "drawers" -> openAny(Intent(Settings.ACTION_SETTINGS))
+            "crt" -> openSearch()
+            "window" -> openAny(default(WEB), main(Intent.CATEGORY_APP_BROWSER))
+            "shelf" -> openAny(default(Intent(Intent.ACTION_MAIN).addCategory(CATEGORY_APP_FILES)), Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"))
+            "drawers" -> openAny(main(Intent.CATEGORY_APP_EMAIL))
         }
     }
 
-    override fun hold(id: String) = if (id == "deck") music.next() else pickWallpaper()
+    override fun hold(id: String) = if (id == "deck") nextOrOpen() else pickWallpaper()
 
-    /** Reproduce o pausa; si nadie responde, abre la app de música. */
-    private fun playOrOpen() {
-        val wasPlaying = music.playing
-        music.toggle()
-        if (!wasPlaying) home.postDelayed({ if (resumed && !music.playing) openAny(main(Intent.CATEGORY_APP_MUSIC)) }, 1500)
+    /**
+     * Pausa lo que suene, sea de la app que sea. En silencio, sigue con x314 music;
+     * sin ella, con la última que sonó.
+     */
+    private fun playOrPause() {
+        if (music.playing) return music.pause()
+        if (packageManager.getLaunchIntentForPackage(Player.PACKAGE) != null) return player.resume { if (resumed) openMusic() }
+        music.play()
+        home.postDelayed({ if (resumed && !music.playing) openMusic() }, 1500)
     }
+
+    private fun nextOrOpen() = if (music.playing) music.next() else openMusic()
+
+    private fun openMusic() = openAny(packageManager.getLaunchIntentForPackage(Player.PACKAGE), main(Intent.CATEGORY_APP_MUSIC))
 
     private fun openCalendar() {
         // Se pregunta una vez; con un no, el calendario solo da la fecha.
@@ -273,20 +288,26 @@ class LauncherActivity : Activity(), HomeView.Actions, DrawerView.Actions, Folde
         Agenda.get(this).refresh(force = true)
     }
 
-    /** La app que atiende las alarmas es la del reloj. */
-    private fun openClock(from: View) {
-        val pkg = packageManager.resolveActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS), 0)?.activityInfo?.packageName
-        val app = apps.list.firstOrNull { !it.work && it.component.packageName == pkg }
-        if (app != null) launch(app, from) else Toast.makeText(this, R.string.nothing_to_open, Toast.LENGTH_SHORT).show()
-    }
+    /**
+     * La app que atiende [intent], abierta como desde su icono. Por categoría, el
+     * navegador se haría elegir cada vez y Files de Google no aparecería.
+     */
+    private fun default(intent: Intent) = packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName?.let(packageManager::getLaunchIntentForPackage)
+
+    /** El buscador de Google; sin él, el que haya. */
+    private fun openSearch() = openAny(
+        Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH).setPackage(GOOGLE),
+        Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH),
+        Intent(Intent.ACTION_WEB_SEARCH),
+    )
 
     private fun pickWallpaper() = startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null))
 
     private fun main(category: String) = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, category)
 
     /** Abre el primero que alguna app atienda. */
-    private fun openAny(vararg intents: Intent) {
-        for (i in intents) {
+    private fun openAny(vararg intents: Intent?) {
+        for (i in intents.filterNotNull()) {
             try {
                 return startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (_: ActivityNotFoundException) {
@@ -298,6 +319,8 @@ class LauncherActivity : Activity(), HomeView.Actions, DrawerView.Actions, Folde
 
     private companion object {
         const val KEY = "slots"
+        val WEB = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))
+        const val GOOGLE = "com.google.android.googlequicksearchbox"
         const val ASKED = "asked_calendar"
         const val CATEGORY_APP_FILES = "android.intent.category.APP_FILES"      // Intent.* desde Android 10
     }

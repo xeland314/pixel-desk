@@ -22,7 +22,7 @@ class HomeView(context: Context, private val style: Style, private val actions: 
         fun drop(drag: Drag, to: Spot, merge: Boolean)
         fun openFolder(at: Spot)
         /** Tocar o mantener pulsado un objeto de la escena. */
-        fun touch(id: String, from: View)
+        fun touch(id: String)
         fun hold(id: String)
         fun remove(drag: Drag)
         fun info(app: App)
@@ -64,7 +64,7 @@ class HomeView(context: Context, private val style: Style, private val actions: 
             isFocusable = true
             defaultFocusHighlightEnabled = false
             contentDescription = context.getString(OBJECTS.getValue(id))
-            setOnClickListener { actions.touch(id, this) }
+            setOnClickListener { actions.touch(id) }
             setOnLongClickListener { actions.hold(id); true }
         }
 

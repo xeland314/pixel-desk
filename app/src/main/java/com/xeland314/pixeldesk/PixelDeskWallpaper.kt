@@ -2,8 +2,10 @@ package com.xeland314.pixeldesk
 
 import android.app.KeyguardManager
 import android.app.WallpaperColors
+import android.app.WallpaperManager
 import android.content.res.Configuration
 import android.graphics.Matrix
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -55,10 +57,12 @@ class PixelDeskWallpaper : WallpaperService() {
         override fun onCreate(holder: SurfaceHolder) {
             super.onCreate(holder)
             engines += this
+            onActive?.invoke()
         }
 
         override fun onDestroy() {
             engines -= this
+            onActive?.invoke()
             handler.removeCallbacks(step)
             super.onDestroy()
         }
@@ -74,6 +78,9 @@ class PixelDeskWallpaper : WallpaperService() {
             super.onSurfaceRedrawNeeded(holder)
             render(force = true)
         }
+
+        /** Si es el fondo del inicio, y no una vista previa ni solo el del bloqueo. */
+        val isHome get() = !isPreview && (Build.VERSION.SDK_INT < 34 || wallpaperFlags and WallpaperManager.FLAG_SYSTEM != 0)
 
         override fun onVisibilityChanged(visible: Boolean) = update()
 
@@ -181,6 +188,15 @@ class PixelDeskWallpaper : WallpaperService() {
 
     companion object {
         private val engines = mutableSetOf<RoomEngine>()
+
+        /**
+         * Si el fondo puesto es este. WallpaperManager.wallpaperInfo no sirve: en
+         * algunos Android 13 da null aunque lo sea.
+         */
+        val active get() = engines.any { it.isHome }
+
+        /** Avisa de que [active] puede haber cambiado. */
+        var onActive: (() -> Unit)? = null
 
         /** El inicio avisa de que su cajón tapa el fondo: no hace falta moverse. */
         var covered = false
