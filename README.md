@@ -4,7 +4,7 @@ La habitación de [pixel-desk](https://github.com/xeland314/pixel-desk) en
 Android: un fondo animado con la mesa, el gato y un CRT que da la hora, y una
 pantalla de inicio a juego. Se pueden usar juntos o por separado.
 
-![El inicio de día con música sonando, una carpeta abierta como un cajón, y el tema claro al anochecer](docs/captura.png)
+![El inicio de día, un cuarto con widgets en la pared, una carpeta abierta como un cajón, y el tema claro al anochecer](docs/captura.png)
 
 ## El fondo
 
