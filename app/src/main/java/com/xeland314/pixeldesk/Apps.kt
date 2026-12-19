@@ -64,9 +64,8 @@ class Apps private constructor(private val context: Context) {
     fun reload() = worker.execute {
         if (!loaded) { loaded = true; read() }
         val mine = Process.myUserHandle()
-        val found = launcher.profiles.flatMap { user ->
-            launcher.getActivityList(null, user).filter { it.componentName.packageName != context.packageName || user != mine }
-        }
+        // Pixel Desk también sale: su icono abre los ajustes (fondo, inicio, agenda y widgets).
+        val found = launcher.profiles.flatMap { user -> launcher.getActivityList(null, user) }
         // La ruta del APK cambia con cada actualización: sirve de versión.
         val ids = found.associateWith { "${it.componentName.flattenToString()}@${it.applicationInfo.sourceDir}" }
         fun publish() {
