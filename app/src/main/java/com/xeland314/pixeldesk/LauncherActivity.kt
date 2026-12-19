@@ -346,7 +346,9 @@ class LauncherActivity : Activity(), HomeView.Actions, SheetView.Actions, Folder
             picker.open()
             hideHome(true)
         }
-        option(R.string.change_wallpaper, ::pickWallpaper)
+        // Con la habitación dentro del inicio, el fondo del sistema queda tapado.
+        if (room.visibility != View.VISIBLE) option(R.string.change_wallpaper, ::pickWallpaper)
+        if (box.childCount == 0) return
         box.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         popup.showAtLocation(home, Gravity.TOP or Gravity.START,
             style.snap(x - box.measuredWidth / 2).coerceIn(2 * u, maxOf(2 * u, home.width - box.measuredWidth - 2 * u)),
