@@ -23,6 +23,10 @@ pantalla de inicio a juego. Se pueden usar juntos o por separado.
   (180×400 en un móvil de 1080×2400), va a 8 pasos por segundo, no redibuja si
   nada cambia y se para del todo cuando no se ve. Con el ahorro de energía el
   gato se queda quieto y solo avanza el reloj.
+- **Sin fondos animados**, como en muchos Android Go (el ZTE Blade A3 Lite, por
+  ejemplo), la habitación se dibuja dentro del propio inicio, detrás de los
+  iconos, con todo lo anterior. Se para al abrir otra app o cuando un cajón la
+  tapa. La pantalla de bloqueo se queda con el fondo del sistema.
 
 ## El inicio
 
@@ -44,10 +48,11 @@ pantalla de inicio a juego. Se pueden usar juntos o por separado.
   elige **Colgar un widget**, o usa el «añadir widget» de la propia app. Para
   moverlo o quitarlo, mantenlo pulsado. Si lo sueltas sin moverlo, o lo llevas a
   **Ajustar**, puedes cambiarle el tamaño, abrir sus opciones y **pixelarlo**
-  (desde Android 9).
+  (desde Android 9). Se pueden apagar en la app: dejan de verse y de
+  actualizarse, pero siguen guardados en su sitio.
 - **Cambiar el fondo** también está al mantenerlo pulsado.
 
-Con el fondo de pixel-desk puesto, los objetos también responden:
+Con la habitación detrás, de fondo o dentro del inicio, los objetos también responden:
 
 | Objeto | Al tocarlo |
 |---|---|
@@ -70,7 +75,9 @@ Android 8.1 o posterior.
 ./gradlew installDebug
 ```
 
-Al abrir la app hay dos botones: poner el fondo y usarla como inicio. Para
+Al abrir la app hay botones para poner el fondo, usarla como inicio, ver la
+agenda en la pared y encender o apagar los widgets. Donde no se puede poner un
+fondo animado, el primero elige entre la habitación y el fondo del sistema. Para
 volver a tu inicio anterior: Ajustes → Apps → Apps predeterminadas.
 
 ## Cómo está hecho
@@ -78,6 +85,7 @@ volver a tu inicio anterior: Ajustes → Apps → Apps predeterminadas.
 | Archivo | Qué hace |
 |---|---|
 | `PixelDeskWallpaper.kt` | servicio de fondo: pasos, visibilidad y volcado a pantalla |
+| `RoomView.kt` | la habitación dentro del inicio, donde no hay fondos animados, y su interruptor |
 | `Scene.kt` | compone los sprites; lo quieto se guarda y solo se rehace si cambia la luz |
 | `Cat.kt` | rutinas del gato |
 | `Deck.kt`, `Music.kt` | el tocadiscos, y saber si suena música y manejarla |
@@ -90,7 +98,7 @@ volver a tu inicio anterior: Ajustes → Apps → Apps predeterminadas.
 | `LauncherActivity.kt` | el inicio: une las vistas, guarda los huecos y abre apps |
 | `HomeView.kt`, `FolderView.kt` | cuartos, cuadrícula y dock, y carpeta abierta |
 | `SheetView.kt`, `DrawerView.kt`, `PickerView.kt` | el panel que sube desde abajo: cajón de apps y cajón de widgets |
-| `Widgets.kt`, `PinActivity.kt` | trato con Android para colgar widgets, desde el inicio o desde otra app |
+| `Widgets.kt`, `PinActivity.kt` | trato con Android para colgar widgets, desde el inicio o desde otra app, y su interruptor |
 | `WidgetFrame.kt`, `AdjustView.kt` | el marco de un widget y sus ajustes |
 | `AppGrid.kt`, `IconView.kt` | rejilla de apps y cada icono |
 | `Slots.kt` | qué app, carpeta o widget hay en cada hueco de cada cuarto |
