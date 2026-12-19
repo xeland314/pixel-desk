@@ -40,6 +40,8 @@
     <string name="widget_gone">No disponible</string>
     <string name="room_inside">FONDO: LA HABITACIÓN</string>
     <string name="room_system">FONDO: EL DEL SISTEMA</string>
+    <string name="desk_on">MODO ESCRITORIO: ENCENDIDO</string>
+    <string name="desk_off">MODO ESCRITORIO: APAGADO</string>
     <string name="widgets_on">WIDGETS: ENCENDIDOS</string>
     <string name="widgets_off">WIDGETS: APAGADOS</string>
     <string name="widgets_are_off">Los widgets están apagados en Pixel Desk</string>

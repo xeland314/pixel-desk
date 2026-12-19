@@ -23,6 +23,7 @@ class MainActivity : Activity() {
     private lateinit var homeButton: Button
     private lateinit var agendaButton: Button
     private var widgetsButton: Button? = null
+    private lateinit var deskButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,8 +60,16 @@ class MainActivity : Activity() {
             box.addView(widgetsButton)
             showWidgets()
         }
+        deskButton = button(R.string.desk_off) {
+            DeskMode.setEnabled(this, !DeskMode.enabled(this))
+            showDesk()
+        }
+        box.addView(deskButton)
+        showDesk()
         setContentView(box)
     }
+
+    private fun showDesk() = deskButton.setText(if (DeskMode.enabled(this)) R.string.desk_on else R.string.desk_off)
 
     private fun showWidgets() = widgetsButton?.setText(if (Widgets.enabled(this)) R.string.widgets_on else R.string.widgets_off)
 

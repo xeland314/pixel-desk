@@ -50,7 +50,11 @@ pantalla de inicio a juego. Se pueden usar juntos o por separado.
   **Ajustar**, puedes cambiarle el tamaño, abrir sus opciones y **pixelarlo**
   (desde Android 9). Se pueden apagar en la app: dejan de verse y de
   actualizarse, pero siguen guardados en su sitio.
-- **Cambiar el fondo** también está al mantenerlo pulsado.
+- **Cambiar el fondo** y los **ajustes** también están al mantenerlo pulsado.
+- **Modo escritorio.** Encendido en los ajustes, con el inicio a la vista y el
+  móvil cargando, la pantalla no se apaga: la habitación hace de reloj,
+  calendario y tocadiscos. Al abrir otra app, desenchufar o pulsar el botón de
+  encendido, todo vuelve a ser como siempre. No necesita permisos.
 
 Con la habitación detrás, de fondo o dentro del inicio, los objetos también responden:
 
@@ -76,7 +80,7 @@ Android 8.1 o posterior.
 ```
 
 Al abrir la app hay botones para poner el fondo, usarla como inicio, ver la
-agenda en la pared y encender o apagar los widgets. Donde no se puede poner un
+agenda en la pared, y encender o apagar el modo escritorio y los widgets. Donde no se puede poner un
 fondo animado, el primero elige entre la habitación y el fondo del sistema. Para
 volver a tu inicio anterior: Ajustes → Apps → Apps predeterminadas.
 
@@ -96,6 +100,7 @@ volver a tu inicio anterior: Ajustes → Apps → Apps predeterminadas.
 | `Pixels.kt` | lo que se dibuja en vivo: reloj, cielo, calendario, notas y las «Z» |
 | `Text35.kt` | la letra de 3×5 de la escena |
 | `LauncherActivity.kt` | el inicio: une las vistas, guarda los huecos y abre apps |
+| `DeskMode.kt` | el modo escritorio: pantalla encendida mientras carga y se ve el inicio |
 | `HomeView.kt`, `FolderView.kt` | cuartos, cuadrícula y dock, y carpeta abierta |
 | `SheetView.kt`, `DrawerView.kt`, `PickerView.kt` | el panel que sube desde abajo: cajón de apps y cajón de widgets |
 | `Widgets.kt`, `PinActivity.kt` | trato con Android para colgar widgets, desde el inicio o desde otra app, y su interruptor |

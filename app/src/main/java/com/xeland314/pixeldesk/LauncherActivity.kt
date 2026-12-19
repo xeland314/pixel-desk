@@ -37,6 +37,7 @@ class LauncherActivity : Activity(), HomeView.Actions, SheetView.Actions, Folder
     private lateinit var adjuster: AdjustView
     private lateinit var widgets: Widgets
     private lateinit var room: RoomView
+    private val desk by lazy { DeskMode(this) }
     private var near = Spot(false, 0, 0)         // dónde colgar el widget que se elija
     private lateinit var apps: Apps
     private val music by lazy { Music.get(this) }
@@ -114,6 +115,7 @@ class LauncherActivity : Activity(), HomeView.Actions, SheetView.Actions, Folder
         super.onStart()
         // Se pudo encender o apagar en los ajustes.
         room.visibility = if (RoomView.enabled(this)) View.VISIBLE else View.GONE
+        desk.start()
         widgets.start()
         // Se pudieron encender o apagar en los ajustes.
         if (widgets.on != widgetsShown) return refresh()
@@ -149,6 +151,7 @@ class LauncherActivity : Activity(), HomeView.Actions, SheetView.Actions, Folder
 
     override fun onStop() {
         super.onStop()
+        desk.stop()
         widgets.stop()
         folder.close(animate = false)
         adjuster.close()
