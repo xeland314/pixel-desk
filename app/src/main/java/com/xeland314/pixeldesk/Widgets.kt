@@ -20,26 +20,41 @@ class Widgets(private val context: Context, private val style: Style, private va
     /** Medidas en huecos de la cuadrícula. */
     data class Span(val w: Int, val h: Int)
 
-    val manager: AppWidgetManager = AppWidgetManager.getInstance(context)
-    private val host = object : AppWidgetHost(context.applicationContext, HOST) {
-        override fun onProvidersChanged() = onChange()
+    // Perezosos: sin servicio de widgets, getInstance da null y no se debe ni pedir.
+    val manager: AppWidgetManager by lazy { AppWidgetManager.getInstance(context) }
+    private val host by lazy {
+        object : AppWidgetHost(context.applicationContext, HOST) {
+            override fun onProvidersChanged() = onChange()
+        }
     }
+    private var listening = false
+
+    /** Si el inicio los muestra: hay servicio y no se han apagado en los ajustes. */
+    val on get() = enabled(context)
 
     /** Las actualizaciones solo llegan entre [start] y [stop]. */
-    fun start() = try {
-        host.startListening()
-    } catch (e: RuntimeException) {
-        // Si el lote inicial no cabe en una transacción, Android lanza esto; llegarán sueltas.
-        Log.w(TAG, "los widgets no se actualizaron al volver", e)
+    fun start() {
+        if (!on || listening) return
+        listening = true
+        try {
+            host.startListening()
+        } catch (e: RuntimeException) {
+            // Si el lote inicial no cabe en una transacción, Android lanza esto; llegarán sueltas.
+            Log.w(TAG, "los widgets no se actualizaron al volver", e)
+        }
     }
 
-    fun stop() = host.stopListening()
+    fun stop() {
+        if (!listening) return
+        listening = false
+        host.stopListening()
+    }
 
     fun info(id: Int): AppWidgetProviderInfo? = manager.getAppWidgetInfo(id)
     fun newId() = host.allocateAppWidgetId()
     fun delete(id: Int) = host.deleteAppWidgetId(id)
     /** Los que Android nos tiene apuntados; al desinstalar una app, sus widgets desaparecen de aquí. */
-    val ids: Set<Int> get() = host.appWidgetIds.toSet()
+    val ids: Set<Int> get() = if (supported(context)) host.appWidgetIds.toSet() else emptySet()
 
     fun frame(id: Int): WidgetFrame {
         val info = info(id)
@@ -137,9 +152,23 @@ class Widgets(private val context: Context, private val style: Style, private va
                 (Build.VERSION.SDK_INT < 28 || it.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_HIDE_FROM_PICKER == 0)
         }
 
-    private companion object {
-        const val TAG = "PixelDesk"
-        const val HOST = 1
-        const val OPTIONAL = AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL or AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE
+    companion object {
+        /**
+         * Si Android tiene servicio de widgets. Algunos Android Go no lo arrancan;
+         * otros, como el ZTE Blade A3 Lite, lo tienen aunque no declaren la función.
+         */
+        fun supported(context: Context) = context.getSystemService(Context.APPWIDGET_SERVICE) != null
+
+        /** Apagados, los widgets siguen guardados en su sitio, pero no se muestran ni se escuchan. */
+        fun enabled(context: Context) = supported(context) && prefs(context).getBoolean(ON, true)
+
+        fun setEnabled(context: Context, on: Boolean) = prefs(context).edit().putBoolean(ON, on).apply()
+
+        private fun prefs(context: Context) = context.getSharedPreferences("home", Context.MODE_PRIVATE)
+
+        private const val ON = "widgets_on"
+        private const val TAG = "PixelDesk"
+        private const val HOST = 1
+        private const val OPTIONAL = AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL or AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE
     }
 }

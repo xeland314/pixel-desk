@@ -28,6 +28,10 @@ class PinActivity : Activity() {
         val r = getSystemService(LauncherApps::class.java).getPinItemRequest(intent)
         val info = r?.takeIf { it.isValid && it.requestType == LauncherApps.PinItemRequest.REQUEST_TYPE_APPWIDGET }?.getAppWidgetProviderInfo(this)
         if (info == null) return finish()
+        if (!Widgets.enabled(this)) {
+            Toast.makeText(this, R.string.widgets_are_off, Toast.LENGTH_LONG).show()
+            return finish()
+        }
         request = r
         val style = Style(this)
         widgets = Widgets(this, style)

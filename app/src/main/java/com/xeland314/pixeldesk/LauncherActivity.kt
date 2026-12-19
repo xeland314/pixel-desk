@@ -36,12 +36,15 @@ class LauncherActivity : Activity(), HomeView.Actions, SheetView.Actions, Folder
     private lateinit var picker: PickerView
     private lateinit var adjuster: AdjustView
     private lateinit var widgets: Widgets
+    private lateinit var room: RoomView
     private var near = Spot(false, 0, 0)         // dónde colgar el widget que se elija
     private lateinit var apps: Apps
     private val music by lazy { Music.get(this) }
     private val player by lazy { Player(applicationContext) }
     private var resumed = false
     private var slots: Slots? = null
+    /** Si en la última vuelta se colgaron los widgets o se dejaron fuera. */
+    private var widgetsShown = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,7 +58,9 @@ class LauncherActivity : Activity(), HomeView.Actions, SheetView.Actions, Folder
         picker = PickerView(this, style, widgets, this, ::addWidget)
         adjuster = AdjustView(this, style, this)
         folder = FolderView(this, style, this)
+        room = RoomView(this, style)
         val root = FrameLayout(this)
+        root.addView(room)                 // debajo de todo, en lugar del fondo
         root.addView(home)
         root.addView(adjuster)
         root.addView(folder)
@@ -107,15 +112,21 @@ class LauncherActivity : Activity(), HomeView.Actions, SheetView.Actions, Folder
 
     override fun onStart() {
         super.onStart()
+        // Se pudo encender o apagar en los ajustes.
+        room.visibility = if (RoomView.enabled(this)) View.VISIBLE else View.GONE
         widgets.start()
+        // Se pudieron encender o apagar en los ajustes.
+        if (widgets.on != widgetsShown) return refresh()
+        if (!widgets.on) return
         // Mientras no miraba se pudo desinstalar la app de alguno.
         val ids = widgets.ids
         if (slots?.items?.values?.any { it is Widget && it.id !in ids } == true) refresh()
     }
 
-    /** Los objetos solo responden si lo que hay detrás es la habitación. */
+    /** Los objetos solo responden si lo que hay detrás es la habitación, de fondo o dentro del inicio. */
     private fun showObjects() {
-        home.setObjects(if (PixelDeskWallpaper.active) Scene.objects(assets, if (resources.getBoolean(R.bool.light)) "light" else "dark", style.layout) else emptyMap())
+        val behind = PixelDeskWallpaper.active || room.visibility == View.VISIBLE
+        home.setObjects(if (behind) Scene.objects(assets, if (resources.getBoolean(R.bool.light)) "light" else "dark", style.layout) else emptyMap())
     }
 
     override fun onPause() {
@@ -159,7 +170,9 @@ class LauncherActivity : Activity(), HomeView.Actions, SheetView.Actions, Folder
             adjuster.setBars(b.top)
             folder.setBars(b.top, maxOf(b.bottom, ime.bottom))
         } else @Suppress("DEPRECATION") {
-            home.setBars(insets.stableInsetLeft, insets.stableInsetTop, insets.stableInsetRight, insets.stableInsetBottom)
+            // Con barra de navegación ocultable (ZTE, Android 9) las estables dan 0 abajo y el dock queda debajo de los botones.
+            val bottom = if (insets.stableInsetBottom > 0) insets.stableInsetBottom else insets.systemWindowInsetBottom
+            home.setBars(insets.stableInsetLeft, insets.stableInsetTop, insets.stableInsetRight, bottom)
             for (s in listOf(drawer, picker)) s.setBars(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
             adjuster.setBars(insets.systemWindowInsetTop)
             folder.setBars(insets.systemWindowInsetTop, insets.systemWindowInsetBottom)
@@ -169,6 +182,7 @@ class LauncherActivity : Activity(), HomeView.Actions, SheetView.Actions, Folder
     // ── Contenido ──
     override fun onRows(rows: Int) {
         slots = Slots.load(prefs.getString(KEY, "")!!, style.cols, rows).also { s ->
+            if (!widgets.on) return@also
             // Los que se quedaron a medias, por ejemplo si se cerró el proceso al configurarlos.
             val used = s.items.values.mapNotNull { (it as? Widget)?.id } + Inbox.ids(this) + prefs.getInt(PENDING, 0)
             for (id in widgets.ids - used.toSet()) widgets.delete(id)
@@ -185,9 +199,12 @@ class LauncherActivity : Activity(), HomeView.Actions, SheetView.Actions, Folder
             save()
         }
         val byKey = apps.list.associateBy { it.key }
-        val ids = widgets.ids
-        slots.retain({ it in ids }) { it in byKey }               // desinstaladas
-        home.show(slots, byKey)
+        // Apagados, se dejan en su sitio tal cual: al encenderlos vuelven donde estaban.
+        val on = widgets.on
+        widgetsShown = on
+        val ids = if (on) widgets.ids else null
+        slots.retain({ ids == null || it in ids }) { it in byKey }               // desinstaladas
+        home.show(slots, byKey, widgets = on)
         folder.at?.let { at ->
             val f = slots[at] as? Folder
             if (f == null) folder.close(animate = false) else folder.show(f.keys.mapNotNull(byKey::get))
@@ -245,7 +262,10 @@ class LauncherActivity : Activity(), HomeView.Actions, SheetView.Actions, Folder
         hideHome(false)
     }
 
-    override fun sheetCovers(covers: Boolean) { PixelDeskWallpaper.covered = covers }
+    override fun sheetCovers(covers: Boolean) {
+        PixelDeskWallpaper.covered = covers
+        room.covered = covers
+    }
 
     override fun drop(drag: Drag, to: Spot, merge: Boolean) {
         val slots = slots ?: return
@@ -307,9 +327,10 @@ class LauncherActivity : Activity(), HomeView.Actions, SheetView.Actions, Folder
     // ── Cuartos y widgets ──
     override fun panned(px: Int) {
         PixelDeskWallpaper.pan = px / style.u
+        room.pan = px / style.u
         // A otros fondos se les avisa por la vía normal.
         val token = home.windowToken ?: return
-        if (!PixelDeskWallpaper.active) WallpaperManager.getInstance(this).setWallpaperOffsets(token, px.toFloat() / ((Slots.ROOMS - 1) * home.width), 0.5f)
+        if (!PixelDeskWallpaper.active && room.visibility != View.VISIBLE) WallpaperManager.getInstance(this).setWallpaperOffsets(token, px.toFloat() / ((Slots.ROOMS - 1) * home.width), 0.5f)
     }
 
     override fun menu(at: Spot, x: Int, y: Int) {
@@ -320,7 +341,7 @@ class LauncherActivity : Activity(), HomeView.Actions, SheetView.Actions, Folder
             popup.dismiss()
             action()
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        option(R.string.hang_widget) {
+        if (widgets.on) option(R.string.hang_widget) {
             near = at
             picker.open()
             hideHome(true)
@@ -374,7 +395,7 @@ class LauncherActivity : Activity(), HomeView.Actions, SheetView.Actions, Folder
     /** Los que se aceptaron desde otra app van a la pared vacía, no encima de la mesa. */
     private fun hangInbox() {
         val ids = Inbox.ids(this)
-        if (ids.isEmpty() || slots == null || apps.list.isEmpty()) return
+        if (ids.isEmpty() || slots == null || apps.list.isEmpty() || !widgets.on) return
         Inbox.clear(this)
         for (id in ids) hang(id, Spot(false, 0, 0, 1))
         save()

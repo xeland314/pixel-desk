@@ -22,6 +22,7 @@ class MainActivity : Activity() {
     private lateinit var style: Style
     private lateinit var homeButton: Button
     private lateinit var agendaButton: Button
+    private var widgetsButton: Button? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,13 +34,35 @@ class MainActivity : Activity() {
             setPadding(16 * u, 0, 16 * u, 0)
         }
         box.addView(ImageView(this).apply { setImageResource(R.drawable.ic_cat) })
-        box.addView(button(R.string.set_wallpaper) { setWallpaper() })
+        // Sin selector de fondos animados, la habitación se dibuja dentro del inicio.
+        if (RoomView.canPickLiveWallpaper(this)) box.addView(button(R.string.set_wallpaper) { setWallpaper() })
+        else {
+            val room = button(R.string.room_inside) {}
+            fun show() = room.setText(if (RoomView.enabled(this)) R.string.room_inside else R.string.room_system)
+            room.setOnClickListener {
+                RoomView.setEnabled(this, !RoomView.enabled(this))
+                show()
+            }
+            show()
+            box.addView(room)
+        }
         homeButton = button(R.string.set_home) { setHome() }
         box.addView(homeButton)
         agendaButton = button(R.string.show_agenda) { requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), 2) }
         box.addView(agendaButton)
+        // Sin servicio de widgets no hay nada que encender.
+        if (Widgets.supported(this)) {
+            widgetsButton = button(R.string.widgets_on) {
+                Widgets.setEnabled(this, !Widgets.enabled(this))
+                showWidgets()
+            }
+            box.addView(widgetsButton)
+            showWidgets()
+        }
         setContentView(box)
     }
+
+    private fun showWidgets() = widgetsButton?.setText(if (Widgets.enabled(this)) R.string.widgets_on else R.string.widgets_off)
 
     override fun onResume() {
         super.onResume()

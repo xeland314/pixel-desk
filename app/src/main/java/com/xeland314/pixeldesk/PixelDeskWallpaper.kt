@@ -256,11 +256,11 @@ class PixelDeskWallpaper : WallpaperService() {
                 for (e in engines) e.look()
             }
 
-        private const val STEP_MS = 125L
-        private const val AWAY_MS = 1_000L
-        private const val SAVING_MS = 5_000L
-        private const val NEVER = -1L
+        internal const val STEP_MS = 125L
+        internal const val AWAY_MS = 1_000L
+        internal const val SAVING_MS = 5_000L
+        internal const val NEVER = -1L
         /** El gato está a la vista. */
-        private const val SEEN = -2L
+        internal const val SEEN = -2L
     }
 }

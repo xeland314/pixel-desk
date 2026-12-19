@@ -156,15 +156,17 @@ class HomeView(context: Context, private val style: Style, private val actions: 
         requestLayout()
     }
 
-    fun show(slots: Slots, apps: Map<String, App>) {
+    /** Con [widgets] en false, los widgets guardados no se dibujan, pero conservan su hueco. */
+    fun show(slots: Slots, apps: Map<String, App>, widgets: Boolean = true) {
         this.slots = slots
         rooms = slots.rooms
-        val widgets = slots.items.entries.mapNotNull { (s, i) -> (i as? Widget)?.let { it.id to s } }.toMap()
+        val hung = if (!widgets) emptyMap() else slots.items.entries.mapNotNull { (s, i) -> (i as? Widget)?.let { it.id to s } }.toMap()
         for (v in spots.keys) if (v !is WidgetFrame) removeView(v)
-        for (id in frames.keys - widgets.keys) removeView(frames.remove(id))
+        for (id in frames.keys - hung.keys) removeView(frames.remove(id))
         spots.clear()
         for ((spot, item) in slots.items) {
             if (item is Widget) {
+                if (!widgets) continue
                 val v = frames.getOrPut(item.id) { actions.frame(item.id).also(::addView) }
                 v.pixel = item.pixel
                 v.setOnLongClickListener { v.startDragAndDrop(null, v.shadow(), Drag(item, null, spot, grabX = v.grabX, grabY = v.grabY), 0) }
