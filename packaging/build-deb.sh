@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# Construye el paquete Debian de pixel-desk: dist/pixel-desk_<versión>_<arch>.deb
+# Construye los paquetes Debian, en dist/:
+#   pixel-desk_<versión>_<arch>.deb        la versión completa (WebKitGTK)
+#   pixel-desk-mini_<versión>_<arch>.deb   la mínima en C (solo GTK 3)
 #
 #   packaging/build-deb.sh                 compila con el sistema actual
 #   packaging/build-deb.sh --docker        compila dentro de Debian 12 (bookworm)
 #   packaging/build-deb.sh --version 0.2.0 --out /tmp/dist
 #
-# Con --docker el paquete sirve para Debian 12 y posteriores y Ubuntu 24.04:
+# Con --docker los paquetes sirven para Debian 12 y posteriores y Ubuntu 24.04:
 # un binario enlazado contra una glibc nueva no arranca en sistemas viejos.
 # Sin --docker solo vale para la versión de Debian en la que se compila.
 #
 # Requisitos: web/vendor/ con three.js (npm install). Sin --docker, además
-# Go ≥ 1.24, gcc, pkg-config, libgtk-3-dev, libwebkit2gtk-4.1-0 y dpkg-dev.
+# Go ≥ 1.24, gcc, make, pkg-config, libgtk-3-dev, libwebkit2gtk-4.1-0 y dpkg-dev.
 #
 # Variables: VERSION, DEB_MAINTAINER ("Nombre <correo>").
 set -euo pipefail
@@ -55,9 +57,9 @@ out="$(cd "$out" && pwd)"
 
 # ── Dentro de Debian 12 ──────────────────────────────────────────────────────
 if [ "$use_docker" -eq 1 ]; then
-  if command -v docker >/dev/null 2>&1; then engine=docker
+  if docker info >/dev/null 2>&1; then engine=docker   # instalado y con el servicio en marcha
   elif command -v podman >/dev/null 2>&1; then engine=podman
-  else die "--docker necesita docker o podman"; fi
+  else die "--docker necesita docker (en marcha) o podman"; fi
   say "compilando en $GO_IMAGE ($engine)"
   "$engine" run --rm \
     -v "$root:/src:ro" -v "$out:/out" \
@@ -75,7 +77,7 @@ if [ "$use_docker" -eq 1 ]; then
 fi
 
 # ── Compilación nativa ───────────────────────────────────────────────────────
-for c in go gcc pkg-config dpkg-deb dpkg-shlibdeps dpkg-architecture; do
+for c in go gcc make pkg-config glib-compile-resources dpkg-deb dpkg-shlibdeps dpkg-architecture; do
   command -v "$c" >/dev/null 2>&1 || die "falta $c (o usa --docker)"
 done
 arch="$(dpkg --print-architecture)"
@@ -103,6 +105,14 @@ mkdir -p "$pkg/DEBIAN" "$pkg/usr/bin"
 (cd "$src" && CGO_ENABLED=1 go build -trimpath -ldflags "-s -w" -o "$pkg/usr/bin/pixel-desk" .)
 
 install -Dm0755 "$src/scripts/spotify-desk.sh" "$pkg$share/scripts/spotify-desk.sh"
+
+say "compilando la versión mínima (make)"
+mini="$work/mini"
+make -s -C "$src/mini" clean
+make -s -C "$src/mini" LDFLAGS=-s
+install -Dm0755 "$src/mini/pixel-desk-mini" "$mini/usr/bin/pixel-desk-mini"
+mkdir -p "$mini/DEBIAN" "$mini/usr/share/doc/pixel-desk-mini"
+
 doc="$pkg/usr/share/doc/pixel-desk"
 mkdir -p "$doc/examples"
 for f in "$src"/config/*.json; do install -m0644 "$f" "$doc/examples/"; done
@@ -126,6 +136,8 @@ EOF
   # Texto de la licencia, en el formato de copyright (líneas vacías → " .").
   sed -n '/^Permission/,$p' "$src/LICENSE" | sed 's/^$/./; s/^/ /'
 } > "$doc/copyright"
+# La mínima no lleva three.js.
+sed '/^Files: web\/vendor/,/^$/d' "$doc/copyright" > "$mini/usr/share/doc/pixel-desk-mini/copyright"
 
 install -Dm0644 /dev/stdin "$pkg/usr/share/applications/pixel-desk.desktop" <<'EOF'
 [Desktop Entry]
@@ -137,13 +149,29 @@ Icon=preferences-desktop-wallpaper
 Terminal=false
 Categories=Utility;
 EOF
+install -Dm0644 /dev/stdin "$mini/usr/share/applications/pixel-desk-mini.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=pixel-desk mini
+Comment=La habitación del gato, versión ligera
+Exec=pixel-desk-mini
+Icon=preferences-desktop-wallpaper
+Terminal=false
+Categories=Utility;
+EOF
 
 # Dependencias reales a partir de las librerías que enlaza el binario.
 say "calculando dependencias"
 mkdir -p "$work/shl/debian"
 printf 'Source: pixel-desk\n\nPackage: pixel-desk\nArchitecture: any\n' > "$work/shl/debian/control"
-depends="$(cd "$work/shl" && dpkg-shlibdeps -O "$pkg/usr/bin/pixel-desk" 2>/dev/null | sed -n 's/^shlibs:Depends=//p')"
-[ -n "$depends" ] || die "dpkg-shlibdeps no devolvió dependencias"
+shlibs() {   # $1 = binario
+  local d
+  d="$(cd "$work/shl" && dpkg-shlibdeps -O "$1" 2>/dev/null | sed -n 's/^shlibs:Depends=//p')"
+  [ -n "$d" ] || die "dpkg-shlibdeps no devolvió dependencias de $1"
+  echo "$d"
+}
+depends="$(shlibs "$pkg/usr/bin/pixel-desk")"
+depends_mini="$(shlibs "$mini/usr/bin/pixel-desk-mini")"
 
 cat > "$pkg/DEBIAN/control" <<EOF
 Package: pixel-desk
@@ -165,8 +193,30 @@ Description: escritorio pixel-art 2.5D para X11
  cópiala a ~/.config/pixel-desk/ para editarla.
 EOF
 
-find "$pkg" -type d -exec chmod 0755 {} +
-deb="$out/pixel-desk_${version}_${arch}.deb"
-dpkg-deb --root-owner-group -Zxz --build "$pkg" "$deb" >/dev/null
-say "listo: $deb"
-dpkg-deb --field "$deb" Version Depends
+cat > "$mini/DEBIAN/control" <<EOF
+Package: pixel-desk-mini
+Version: $version
+Architecture: $arch
+Maintainer: $maintainer
+Installed-Size: $(du -sk --exclude=DEBIAN "$mini" | cut -f1)
+Depends: $depends_mini
+Recommends: librsvg2-common
+Suggests: gvfs-backends
+Section: x11
+Priority: optional
+Homepage: https://github.com/xeland314/pixel-desk
+Description: escritorio pixel-art con un gato, versión ligera
+ La habitación de pixel-desk como fondo de escritorio X11, con los iconos de
+ la carpeta del escritorio y widgets de música y de CPU y memoria. En C con
+ GTK 3, sin WebKit ni OpenGL: para equipos antiguos.
+EOF
+
+pack() {   # $1 = árbol, $2 = paquete
+  find "$1" -type d -exec chmod 0755 {} +
+  local deb="$out/$2_${version}_${arch}.deb"
+  dpkg-deb --root-owner-group -Zxz --build "$1" "$deb" >/dev/null
+  say "listo: $deb"
+  dpkg-deb --field "$deb" Version Depends
+}
+pack "$pkg" pixel-desk
+pack "$mini" pixel-desk-mini

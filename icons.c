@@ -1,6 +1,8 @@
+#define _GNU_SOURCE   // qsort_r
 #include "icons.h"
 
 #include <gio/gdesktopappinfo.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum { GRID = 24, CELL = 8, MAX_COLORS = 10 };
@@ -61,7 +63,7 @@ static void reduce(uint32_t *art, int cells) {
     for (int i = 1; i < boxes; i++) if (box[i].range > box[w].range) w = i;
     Bucket *b = &box[w];
     if (b->range < 24) break;
-    g_sort_array(v + b->from, b->n, sizeof *v, cmp_channel, GINT_TO_POINTER(b->shift));
+    qsort_r(v + b->from, b->n, sizeof *v, cmp_channel, GINT_TO_POINTER(b->shift));
     // El corte no separa celdas del mismo tono.
     int mid = channel(v[b->from + b->n / 2], b->shift), low = channel(v[b->from], b->shift), k = 0;
     while (k < b->n && (mid == low ? channel(v[b->from + k], b->shift) <= mid : channel(v[b->from + k], b->shift) < mid)) k++;
