@@ -20,3 +20,7 @@ __pycache__/
 
 # paquetes generados por packaging/build-deb.sh
 dist/
+
+# versión mínima en C (mini/)
+/mini/pixel-desk-mini
+/mini/resources.c

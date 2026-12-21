@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/pixeldesk">
+    <file>sprites/dark/day/room.png</file>
+    <file>sprites/dark/day/wall.png</file>
+    <file>sprites/dark/day/desk.png</file>
+    <file>sprites/dark/day/deck.png</file>
+    <file>sprites/dark/day/cat.png</file>
+    <file>sprites/dark/dusk/room.png</file>
+    <file>sprites/dark/dusk/wall.png</file>
+    <file>sprites/dark/dusk/desk.png</file>
+    <file>sprites/dark/dusk/deck.png</file>
+    <file>sprites/dark/dusk/cat.png</file>
+    <file>sprites/dark/night/room.png</file>
+    <file>sprites/dark/night/wall.png</file>
+    <file>sprites/dark/night/desk.png</file>
+    <file>sprites/dark/night/deck.png</file>
+    <file>sprites/dark/night/cat.png</file>
+    <file>sprites/light/day/room.png</file>
+    <file>sprites/light/day/wall.png</file>
+    <file>sprites/light/day/desk.png</file>
+    <file>sprites/light/day/deck.png</file>
+    <file>sprites/light/day/cat.png</file>
+    <file>sprites/light/dusk/room.png</file>
+    <file>sprites/light/dusk/wall.png</file>
+    <file>sprites/light/dusk/desk.png</file>
+    <file>sprites/light/dusk/deck.png</file>
+    <file>sprites/light/dusk/cat.png</file>
+    <file>sprites/light/night/room.png</file>
+    <file>sprites/light/night/wall.png</file>
+    <file>sprites/light/night/desk.png</file>
+    <file>sprites/light/night/deck.png</file>
+    <file>sprites/light/night/cat.png</file>
+    <file alias="VT323.ttf">../web/assets/fonts/VT323-Regular.ttf</file>
+  </gresource>
+</gresources>
