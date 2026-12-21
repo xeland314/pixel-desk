@@ -179,6 +179,17 @@ static GKeyFile *read_entry(const char *path) {
 
 static char *entry(GKeyFile *kf, const char *key) { return g_key_file_get_string(kf, "Desktop Entry", key, NULL); }
 
+gboolean desk_slot(GKeyFile *saved, const char *id, int *x, int *y) {
+  // La clave va escapada: un nombre de archivo admite casi cualquier byte.
+  char *key = g_uri_escape_string(id, NULL, FALSE);
+  gsize n = 0;
+  int *xy = g_key_file_get_integer_list(saved, "slots", key, &n, NULL);
+  gboolean ok = xy && n == 2;
+  if (ok) { *x = xy[0]; *y = xy[1]; }
+  g_free(xy); g_free(key);
+  return ok;
+}
+
 GPtrArray *desk_icons_load(const char *slots) {
   GPtrArray *out = g_ptr_array_new_with_free_func(icon_free);
   const char *dir = desk_dir();
@@ -218,13 +229,8 @@ GPtrArray *desk_icons_load(const char *slots) {
       load_art(it, gicon);
       g_clear_object(&gicon);
       g_free(path);
-      // La clave va escapada: un nombre de archivo admite casi cualquier byte.
-      char *key = g_uri_escape_string(it->id, NULL, FALSE);
-      gsize n = 0;
-      int *xy = g_key_file_get_integer_list(saved, "slots", key, &n, NULL);
-      it->x = xy && n == 2 ? xy[0] : -1;
-      it->y = xy && n == 2 ? xy[1] : -1;
-      g_free(xy); g_free(key);
+      it->w = 1;
+      if (!desk_slot(saved, it->id, &it->x, &it->y)) it->x = it->y = -1;
       g_ptr_array_add(out, it);
     }
     g_object_unref(fi);

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -21,12 +23,31 @@ func TestValidIcon(t *testing.T) {
 	}
 }
 
-func TestParseIconsFlag(t *testing.T) {
-	cases := map[string]bool{`{"rooms":["desk"]}`: true, `{"icons":true}`: true, `{"icons":false}`: false, `roto`: true}
-	for in, want := range cases {
-		if got := parseIconsFlag([]byte(in)); got != want {
-			t.Errorf("%s: %v, esperado %v", in, got, want)
+func TestParseDeskLayout(t *testing.T) {
+	cases := []struct {
+		in      string
+		icons   bool
+		widgets []string
+	}{
+		{`{"rooms":["desk"]}`, true, knownWidgets},
+		{`{"icons":false}`, false, knownWidgets},
+		{`{"icons":true,"widgets":[]}`, true, nil},
+		{`{"widgets":["sys","sys","cocina"]}`, true, []string{"sys"}},
+		{`roto`, true, knownWidgets},
+	}
+	for _, c := range cases {
+		icons, widgets := parseDeskLayout([]byte(c.in))
+		if icons != c.icons || !slices.Equal(widgets, c.widgets) {
+			t.Errorf("%s: %v %v, esperado %v %v", c.in, icons, widgets, c.icons, c.widgets)
 		}
+	}
+}
+
+func TestParseLoad(t *testing.T) {
+	got := parseLoad("cpu  10 1 5 80 4 0 0 0 7 7\ncpu0 1 1 1 1 1 1 1 1\n", "MemTotal: 4 kB\nMemFree: 1 kB\nMemAvailable: 3 kB\n")
+	want := map[string]uint64{"total": 100, "idle": 84, "mem_total": 4096, "mem_used": 1024}
+	if !maps.Equal(got, want) {
+		t.Errorf("%v, esperado %v", got, want)
 	}
 }
 

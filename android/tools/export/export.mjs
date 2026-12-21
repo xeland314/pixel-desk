@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
-const DESK = path.resolve(process.env.PIXEL_DESK || path.join(ROOT, '../this_pc/pixel-desk'), 'web');
+const DESK = path.resolve(process.env.PIXEL_DESK || path.join(ROOT, '..'), 'web');
 const OUT = path.join(ROOT, 'app/src/main');
 const CHROME = process.env.CHROME || 'google-chrome';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };

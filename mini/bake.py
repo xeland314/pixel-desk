@@ -1,32 +1,22 @@
 #!/usr/bin/env python3
-"""Trae la escena horneada de pixel-desk-android a mini/ (sprites y scene.h).
+"""Genera scene.h y mini.gresource.xml a partir de la escena horneada de android/.
 
-Los sprites los genera allí tools/export a partir de la escena 3D de web/.
-Solo hace falta repetirlo si cambia la escena:
+Los sprites salen de la escena 3D de web/ con android/tools/export/export.mjs;
+aquí se usan los mismos archivos, sin copiarlos. Hay que repetirlo si cambian:
 
-    mini/bake.py ../../pixel-desk-android
+    node android/tools/export/export.mjs && mini/bake.py
 """
 import json
-import shutil
-import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-src = Path(sys.argv[1]) / "app/src/main/assets"
+src = HERE.parent / "android/app/src/main/assets"
 LIGHTS, SHEETS = ("day", "dusk", "night"), ("room", "wall", "desk", "deck", "cat")
 spec = {t: json.loads((src / t / "scene.json").read_text()) for t in ("dark", "light")}
 a, b = ({k: v for k, v in spec[t].items() if k != "colors"} for t in ("dark", "light"))
 assert a == b, "los dos temas deben compartir cuadros y posiciones"
 
-shutil.rmtree(HERE / "sprites", ignore_errors=True)
-res = []
-for t in spec:
-    for l in LIGHTS:
-        (HERE / "sprites" / t / l).mkdir(parents=True)
-        for s in SHEETS:
-            f = f"sprites/{t}/{l}/{s}.png"
-            shutil.copy(src / t / l / f"{s}.png", HERE / f)
-            res.append(f)
+res = [f"{t}/{l}/{s}.png" for t in spec for l in LIGHTS for s in SHEETS]
 
 out = ["/* Generado por bake.py: no editar. */", "#include <stdint.h>"]
 for name in ("wall", "desk", "sky", "page", "crt"):
@@ -48,6 +38,6 @@ out.append("};")
 (HERE / "scene.h").write_text("\n".join(out) + "\n")
 (HERE / "mini.gresource.xml").write_text(
     '<?xml version="1.0" encoding="UTF-8"?>\n<gresources>\n  <gresource prefix="/pixeldesk">\n'
-    + "".join(f"    <file>{f}</file>\n" for f in res)
-    + '    <file alias="VT323.ttf">../web/assets/fonts/VT323-Regular.ttf</file>\n  </gresource>\n</gresources>\n')
+    + "".join(f"    <file alias=\"sprites/{f}\">{f}</file>\n" for f in res)
+    + '    <file alias="VT323.ttf">VT323-Regular.ttf</file>\n  </gresource>\n</gresources>\n')
 print(len(res), "sprites")

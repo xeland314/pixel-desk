@@ -3,7 +3,7 @@
 // Sin WebKit ni OpenGL: compone sprites ya horneados (ver bake.py) a baja
 // resolución y los amplía sin suavizar. Va a 8 pasos por segundo, solo repinta
 // los píxeles que cambian y se para cuando otra ventana tapa el escritorio.
-// Encima van los iconos de ~/Desktop (icons.c).
+// Encima van los iconos de ~/Desktop (icons.c) y los widgets (widgets.c).
 #include <cairo.h>
 #include <fontconfig/fontconfig.h>
 #include <gdk/gdkx.h>
@@ -15,6 +15,7 @@
 
 #include "../icons.h"
 #include "scene.h"
+#include "widgets.h"
 
 enum { FPS = 8, TILE = 8 };
 
@@ -177,7 +178,7 @@ static void draw_still(const struct tm *t) {
 #define ANIM(n) {anim_##n, G_N_ELEMENTS(anim_##n)}
 enum { SIT, NAP_IN, SLEEP, NAP_OUT, BELLY_IN, BELLY, BELLY_OUT };
 static const Anim ANIMS[] = {ANIM(sit), ANIM(napIn), ANIM(sleep), ANIM(napOut), ANIM(bellyIn), ANIM(bellyLoop), ANIM(bellyOut)};
-static const Anim BLINK = ANIM(blink), PEEK = ANIM(peek);
+static const Anim BLINK = ANIM(blink), PEEK = ANIM(peek), NOD = ANIM(nod);
 static struct { int mode, k, loops, peek, frame, z; double until, blink, peek_at; } cat;
 
 static double rnd(double a, double b) { return g_random_double_range(a, b); }
@@ -198,6 +199,7 @@ static void cat_tick(double now, gboolean night) {
   a = ANIMS[cat.mode];
   int k = cat.k++;
   cat.z = -1;
+  if (cat.mode == SIT && music.playing) a = NOD;          // cabecea al compás
   if (cat.mode == SIT && now >= cat.blink) { a = BLINK; cat.blink = now + rnd(3, 7); }
   if (cat.mode == SLEEP) {
     // De noche, de tanto en tanto, alza una oreja y abre un ojo.
@@ -211,13 +213,25 @@ static void cat_tick(double now, gboolean night) {
   cat.frame = a.f[k % a.n];
 }
 
-/** Un paso completo en `frame`. El tocadiscos se queda en reposo. */
+/** El tocadiscos: baja el brazo y gira mientras suena música. */
+static int deck_tick(void) {
+  static int arm, angle;
+  int n = G_N_ELEMENTS(anim_arm);
+  if (!music.playing) { arm = MAX(0, arm - 1); angle = 0; }
+  else if (arm < n) arm++;
+  else angle = (angle + 1) % G_N_ELEMENTS(anim_spin);
+  return arm == n ? anim_spin[angle] : anim_arm[arm];
+}
+
+static int deck;
+
+/** Un paso completo en `frame`. */
 static void draw_frame(const struct tm *t, gboolean cursor) {
   cairo_t *c = cairo_create(frame);
   cairo_set_source_surface(c, still, 0, 0);
   cairo_paint(c);
   AT(c, ox + CRT_X, oy + CRT_Y, draw_crt(c, t, cursor));
-  const short *d = DECK_FRAMES[anim_arm[0]], *f = CAT_FRAMES[cat.frame];
+  const short *d = DECK_FRAMES[deck], *f = CAT_FRAMES[cat.frame];
   EACH_LIGHT(s, a) blit(c, s->desk, 0, 0, 240, 180, ox + DESK_X, oy + DESK_Y, a);
   EACH_LIGHT(s, a) blit(c, s->deck, d[0], d[1], d[2], d[3], ox + d[4], oy + d[5], a);
   EACH_LIGHT(s, a) blit(c, s->cat, f[0], f[1], f[2], f[3], ox + f[4], oy + f[5], a);
@@ -264,32 +278,153 @@ static void metrics(void) {
   rows = MAX(1, room_for.height / cell_h);
 }
 
+/** Los widgets van en la misma lista; una «/» no puede salir en un nombre de archivo. */
+static const char *WIDGET[] = {"/music", "/sys"};
+static gboolean is_widget(const DeskIcon *it) { return it->id[0] == '/'; }
+static int widget_index(WidgetKind k) {
+  for (guint i = 0; i < icons->len; i++) if (!strcmp(((DeskIcon *)icons->pdata[i])->id, WIDGET[k])) return i;
+  return -1;
+}
+
 static int icon_in(int x, int y) {
   for (guint i = 0; i < icons->len; i++) {
     DeskIcon *it = icons->pdata[i];
-    if (it->x == x && it->y == y) return i;
+    if (it->x >= 0 && x >= it->x && x < it->x + it->w && it->y == y) return i;
   }
   return -1;
 }
 
-/** Da hueco a los que no tienen: por columnas, desde la izquierda. */
+/** ¿Caben `w` huecos libres en (x, y)? Lo que ocupe `self` no cuenta. */
+static gboolean fits(int x, int y, int w, int self) {
+  if (x < 0 || y < 0 || x + w > cols || y >= rows) return FALSE;
+  for (int i = 0; i < w; i++) { int o = icon_in(x + i, y); if (o >= 0 && o != self) return FALSE; }
+  return TRUE;
+}
+
+/** Da hueco a los que no tienen: los iconos, por columnas desde la izquierda; los widgets, desde la derecha. */
 static void place_icons(void) {
   for (guint i = 0; i < icons->len; i++) {
     DeskIcon *it = icons->pdata[i];
     int x = it->x, y = it->y;
-    it->x = it->y = -1;
-    if (x >= 0 && x < cols && y >= 0 && y < rows && icon_in(x, y) < 0) { it->x = x; it->y = y; }
+    it->x = it->y = -1;                       // los siguientes aún no cuentan: gana el primero
+    for (guint j = i + 1; j < icons->len; j++) ((DeskIcon *)icons->pdata[j])->x -= 1000;
+    if (fits(x, y, it->w, -1)) { it->x = x; it->y = y; }
+    for (guint j = i + 1; j < icons->len; j++) ((DeskIcon *)icons->pdata[j])->x += 1000;
   }
-  for (guint i = 0, s = 0; i < icons->len; i++) {
+  for (int pass = 1; pass >= 0; pass--) for (guint i = 0; i < icons->len; i++) {
     DeskIcon *it = icons->pdata[i];
-    if (it->x >= 0) continue;
-    while (s < (guint)(cols * rows) && icon_in(s / rows, s % rows) >= 0) s++;
-    if (s >= (guint)(cols * rows)) break;     // no caben más: quedan sin hueco y no se ven
-    it->x = s / rows; it->y = s % rows;
+    if (it->x >= 0 || is_widget(it) != pass) continue;
+    for (int s = 0; s < cols * rows && it->x < 0; s++) {
+      int x = pass ? cols - it->w - s / rows : s / rows;
+      if (fits(x, s % rows, it->w, -1)) { it->x = x; it->y = s % rows; }
+    }                                         // si no cabe, queda sin hueco y no se ve
   }
 }
 
+static void ink(cairo_t *c, uint32_t v) { cairo_set_source_rgb(c, (v >> 16 & 255) / 255.0, (v >> 8 & 255) / 255.0, (v & 255) / 255.0); }
+
+/** Texto en VT323 sin suavizar, recortado a `lines` renglones de `width` píxeles. */
+static PangoLayout *term_text(const char *str, int width, int lines, PangoAlignment align) {
+  PangoLayout *l = gtk_widget_create_pango_layout(area, str);
+  PangoFontDescription *fd = pango_font_description_from_string("VT323");
+  pango_font_description_set_absolute_size(fd, 16 * PANGO_SCALE);
+  pango_layout_set_font_description(l, fd);
+  pango_font_description_free(fd);
+  cairo_font_options_t *fo = cairo_font_options_create();
+  cairo_font_options_set_antialias(fo, CAIRO_ANTIALIAS_NONE);
+  pango_cairo_context_set_font_options(pango_layout_get_context(l), fo);
+  pango_layout_context_changed(l);
+  cairo_font_options_destroy(fo);
+  pango_layout_set_width(l, width * PANGO_SCALE);
+  pango_layout_set_height(l, -lines);
+  pango_layout_set_wrap(l, PANGO_WRAP_WORD_CHAR);
+  pango_layout_set_ellipsize(l, PANGO_ELLIPSIZE_END);
+  pango_layout_set_alignment(l, align);
+  return l;
+}
+
+// Widgets: un panel de borde escalonado, como los de la versión web.
+enum { PAD = 10, BUTTON = 24, BUTTONS_X = 24 * 2 + 2 * PAD };   // en píxeles de pantalla
+
+static void rect(cairo_t *c, uint32_t v, double x, double y, double w, double h) { ink(c, v); cairo_rectangle(c, x, y, w, h); cairo_fill(c); }
+
+static void line(cairo_t *c, const char *str, uint32_t v, int x, int y, int w, PangoAlignment a) {
+  PangoLayout *l = term_text(str, w, 1, a);
+  ink(c, v);
+  cairo_move_to(c, x, y);
+  pango_cairo_show_layout(c, l);
+  g_object_unref(l);
+}
+
+/** Dibujo de 1 bit: una fila por cadena. */
+static void bits(cairo_t *c, const char *const *rows_, int n, uint32_t v, int x, int y, int k) {
+  for (int j = 0; j < n; j++) for (int i = 0; rows_[j][i]; i++) if (rows_[j][i] == '1') rect(c, v, x + i * k, y + j * k, k, k);
+}
+
+static int buttons_y(void) { return cell_h - 4 * u - PAD - 14; }
+
+static cairo_surface_t *widget_look(DeskIcon *it, gboolean lit) {
+  int w = cell_w * it->w, h = cell_h - 4 * u;
+  uint32_t fg = theme ? 0x0f172b : 0xf9e6c6, muted = theme ? 0x737373 : 0x9c9e8f, accent = theme ? 0xf97316 : 0xf1a449;
+  uint32_t panel = theme ? 0xffffff : 0x0b0b0b, off = theme ? 0xd4d4d4 : 0x2e2e2e, edge = lit ? accent : off;
+  cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, cell_h);
+  cairo_t *c = cairo_create(s);
+  cairo_set_antialias(c, CAIRO_ANTIALIAS_NONE);
+  rect(c, edge, 2 + u, 0, w - 4 - 2 * u, h);
+  rect(c, edge, 2, u, w - 4, h - 2 * u);
+  rect(c, panel, 2 + u, u, w - 4 - 2 * u, h - 2 * u);
+  if (!strcmp(it->id, WIDGET[W_MUSIC])) {
+    static const char *NOTE[] = {"01111", "01111", "01001", "01001", "11011", "11011"};
+    static const char *PREV[] = {"1000100", "1001100", "1011100", "1111100", "1011100", "1001100", "1000100"};
+    static const char *NEXT[] = {"1000100", "1100100", "1110100", "1111100", "1110100", "1100100", "1000100"};
+    static const char *PLAY[] = {"1100000", "1111000", "1111110", "1111111", "1111110", "1111000", "1100000"};
+    static const char *STOP[] = {"1100110", "1100110", "1100110", "1100110", "1100110", "1100110", "1100110"};
+    int ay = (h - 48) / 2;
+    rect(c, off, PAD, ay, 48, 48);
+    if (music.art) {
+      cairo_save(c);
+      cairo_translate(c, PAD, ay);
+      cairo_scale(c, 2, 2);
+      gdk_cairo_set_source_pixbuf(c, music.art, 0, 0);
+      cairo_pattern_set_filter(cairo_get_source(c), CAIRO_FILTER_NEAREST);
+      cairo_paint(c);
+      cairo_restore(c);
+    } else bits(c, NOTE, 6, muted, PAD + 14, ay + 12, 4);
+    int x = BUTTONS_X, tw = w - x - PAD;
+    if (!music.player) line(c, "Sin música", muted, x, h / 2 - 8, tw, PANGO_ALIGN_LEFT);
+    else {
+      line(c, music.title && *music.title ? music.title : "Sin título", fg, x, PAD - 2, tw, PANGO_ALIGN_LEFT);
+      if (music.artist) line(c, music.artist, muted, x, PAD + 14, tw, PANGO_ALIGN_LEFT);
+      int y = buttons_y();
+      bits(c, PREV, 7, accent, x, y, 2);
+      bits(c, music.playing ? STOP : PLAY, 7, accent, x + BUTTON + 8, y, 2);
+      bits(c, NEXT, 7, accent, x + 2 * (BUTTON + 8), y, 2);
+    }
+  } else {
+    char t[32];
+    int bw = w - 2 * PAD, n = G_N_ELEMENTS(load.hist), step_w = bw / n, gh = h - 2 * PAD - 44;
+    double mem = load.mem_total ? load.mem_used / load.mem_total : 0;
+    line(c, "CPU", muted, PAD, PAD - 4, bw, PANGO_ALIGN_LEFT);
+    g_snprintf(t, sizeof t, "%.0f %%", load.cpu);
+    line(c, t, load.cpu >= 90 ? 0xff5f57 : fg, PAD, PAD - 4, bw, PANGO_ALIGN_RIGHT);
+    // Historial de CPU en barras; debajo, la memoria en 16 bloques.
+    int gx = PAD + (bw - step_w * n) / 2, gy = PAD + 14;
+    for (int i = 0; i < n; i++) {
+      int v = MAX(2, (int)(gh * load.hist[i] / 100) / 2 * 2);
+      rect(c, load.hist[i] >= 90 ? 0xff5f57 : theme ? 0x4d9a2a : 0x7cfb4c, gx + i * step_w, gy + gh - v, step_w - 1, v);
+    }
+    line(c, "RAM", muted, PAD, h - PAD - 24, bw, PANGO_ALIGN_LEFT);
+    g_snprintf(t, sizeof t, "%.1f / %.1f GB", load.mem_used, load.mem_total);
+    line(c, t, mem >= 0.9 ? 0xff5f57 : fg, PAD, h - PAD - 24, bw, PANGO_ALIGN_RIGHT);
+    int cell = bw / 16, mx = PAD + (bw - cell * 16) / 2;
+    for (int i = 0; i < 16; i++) rect(c, i < mem * 16 ? (mem >= 0.9 ? 0xff5f57 : accent) : off, mx + i * cell, h - PAD - 5, cell - 2, 6);
+  }
+  cairo_destroy(c);
+  return s;
+}
+
 static cairo_surface_t *look(DeskIcon *it, gboolean lit) {
+  if (is_widget(it)) return widget_look(it, lit);
   cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, cell_w, cell_h);
   cairo_t *c = cairo_create(s);
   cairo_set_antialias(c, CAIRO_ANTIALIAS_NONE);
@@ -301,35 +436,18 @@ static cairo_surface_t *look(DeskIcon *it, gboolean lit) {
     // Los del tema PixelDesk (16 celdas) ya traen su contorno.
     if (!v && (lit || g > 16) && (FULL(x - 1, y) || FULL(x + 1, y) || FULL(x, y - 1) || FULL(x, y + 1))) v = lit ? COLORS[0][C_ORANGE] : 0xff483025;
     if (!v) continue;
-    cairo_set_source_rgb(c, (v >> 16 & 255) / 255.0, (v >> 8 & 255) / 255.0, (v & 255) / 255.0);
-    cairo_rectangle(c, x0 + x * k, y0 + y * k, k, k);
-    cairo_fill(c);
+    rect(c, v, x0 + x * k, y0 + y * k, k, k);
   }
   #undef FULL
   // Nombre: dos renglones con borde duro, para que se lea sobre cualquier fondo.
-  PangoLayout *l = gtk_widget_create_pango_layout(area, it->name);
-  PangoFontDescription *fd = pango_font_description_from_string("VT323");
-  pango_font_description_set_absolute_size(fd, 16 * PANGO_SCALE);
-  pango_layout_set_font_description(l, fd);
-  pango_font_description_free(fd);
-  cairo_font_options_t *fo = cairo_font_options_create();
-  cairo_font_options_set_antialias(fo, CAIRO_ANTIALIAS_NONE);
-  pango_cairo_context_set_font_options(pango_layout_get_context(l), fo);
-  pango_layout_context_changed(l);
-  cairo_font_options_destroy(fo);
-  pango_layout_set_width(l, (cell_w - 4) * PANGO_SCALE);
-  pango_layout_set_height(l, -2);
-  pango_layout_set_wrap(l, PANGO_WRAP_WORD_CHAR);
-  pango_layout_set_ellipsize(l, PANGO_ELLIPSIZE_END);
-  pango_layout_set_alignment(l, PANGO_ALIGN_CENTER);
+  PangoLayout *l = term_text(it->name, cell_w - 4, 2, PANGO_ALIGN_CENTER);
   int ty = 26 * u;
   if (theme) cairo_set_source_rgb(c, 1, 1, 1); else cairo_set_source_rgb(c, 0, 0, 0);
   for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) if (dx || dy) {
     cairo_move_to(c, 2 + dx, ty + dy);
     pango_cairo_show_layout(c, l);
   }
-  uint32_t ink = lit ? (theme ? 0xf97316 : 0xf1a449) : theme ? 0x0f172b : 0xf9e6c6;
-  cairo_set_source_rgb(c, (ink >> 16) / 255.0, (ink >> 8 & 255) / 255.0, (ink & 255) / 255.0);
+  ink(c, lit ? (theme ? 0xf97316 : 0xf1a449) : theme ? 0x0f172b : 0xf9e6c6);
   cairo_move_to(c, 2, ty);
   pango_cairo_show_layout(c, l);
   g_object_unref(l);
@@ -350,17 +468,50 @@ static void layout_icons(void) {
   gtk_widget_queue_draw(area);
 }
 
-static void load_icons(void) {
-  drop_looks();
+static char *data_file(const char *name) { return g_build_filename(g_get_user_data_dir(), "pixel-desk", name, NULL); }
+
+// Qué widgets se ven: una palabra por widget en el archivo; si no existe, todos.
+static gboolean widget_on[W_COUNT] = {TRUE, TRUE};
+static void widgets_file(gboolean save) {
+  char *f = data_file("widgets-mini"), *txt = NULL;
+  if (save) {
+    txt = g_strdup_printf("%s %s\n", widget_on[W_MUSIC] ? "music" : "", widget_on[W_SYS] ? "sys" : "");
+    char *dir = g_path_get_dirname(f);
+    g_mkdir_with_parents(dir, 0755);
+    g_file_set_contents(f, txt, -1, NULL);
+    g_free(dir);
+  } else if (g_file_get_contents(f, &txt, NULL, NULL)) {
+    for (int k = 0; k < W_COUNT; k++) widget_on[k] = strstr(txt, WIDGET[k] + 1) != NULL;
+  }
+  g_free(txt); g_free(f);
+}
+
+static void read_icons(void) {
   if (icons) g_ptr_array_unref(icons);
   icons = desk_icons_load(slots_file);
+  GKeyFile *saved = g_key_file_new();
+  g_key_file_load_from_file(saved, slots_file, 0, NULL);
+  for (int k = 0; k < W_COUNT; k++) {
+    if (!widget_on[k]) continue;
+    DeskIcon *it = g_new0(DeskIcon, 1);
+    it->id = g_strdup(WIDGET[k]);
+    it->w = 2;
+    if (!desk_slot(saved, it->id, &it->x, &it->y)) it->x = it->y = -1;
+    g_ptr_array_insert(icons, 0, it);           // delante: si dos quieren un hueco, gana el widget
+  }
+  g_key_file_free(saved);
+}
+
+static void load_icons(void) {
+  drop_looks();
+  read_icons();
   hover = selected = dragging = -1;
   layout_icons();
 }
 
 static void cell_rect(int i, GdkRectangle *r) {
   DeskIcon *it = icons->pdata[i];
-  *r = (GdkRectangle){room_for.x + it->x * cell_w, room_for.y + it->y * cell_h, cell_w, cell_h};
+  *r = (GdkRectangle){room_for.x + it->x * cell_w, room_for.y + it->y * cell_h, cell_w * it->w, cell_h};
 }
 
 static void redraw_icon(int i) {
@@ -370,11 +521,34 @@ static void redraw_icon(int i) {
   gtk_widget_queue_draw_area(area, r.x, r.y, r.width, r.height);
 }
 
+/** Lo que muestra un widget cambió. */
+static void refresh_widget(WidgetKind k) {
+  int i = icons && looks ? widget_index(k) : -1;
+  if (i < 0) return;
+  for (int j = 0; j < 2; j++) g_clear_pointer(&looks[i * 2 + j], cairo_surface_destroy);
+  redraw_icon(i);
+}
+static void on_music(void) { refresh_widget(W_MUSIC); }
+
+/** Botón del widget de música bajo el puntero, o NULL. */
+static const char *music_button(int i, double x, double y) {
+  static const char *METHOD[] = {"Previous", "PlayPause", "Next"};
+  if (i < 0 || i != widget_index(W_MUSIC) || !music.player) return NULL;
+  GdkRectangle r;
+  cell_rect(i, &r);
+  int b = (int)floor((x - r.x - BUTTONS_X + 6) / (BUTTON + 8));
+  return y >= r.y + buttons_y() - 6 && y < r.y + buttons_y() + 22 && b >= 0 && b < 3 ? METHOD[b] : NULL;
+}
+
 static int icon_at(double x, double y) {
   for (guint i = 0; i < icons->len; i++) {
     GdkRectangle r;
     cell_rect(i, &r);
     if (((DeskIcon *)icons->pdata[i])->x < 0) continue;
+    if (is_widget(icons->pdata[i])) {
+      if (x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height - 4 * u) return i;
+      continue;
+    }
     // Solo la figura y su nombre, no los márgenes de la celda.
     if (x >= r.x + 4 * u && x < r.x + r.width - 4 * u && y >= r.y && y < r.y + 26 * u + 24) return i;
   }
@@ -390,13 +564,17 @@ static void highlight(int *which, int i) {
 
 static void open_icon(int i) {
   if (i < 0) return;
+  if (is_widget(icons->pdata[i])) {
+    if (i == widget_index(W_MUSIC)) music_command("PlayPause");
+    return;
+  }
   char *id = g_strdup(((DeskIcon *)icons->pdata[i])->id);   // el diálogo puede recargar la lista
   desk_icon_open(id, GTK_WINDOW(win));
   g_free(id);
 }
 
 // ── Ventana ─────────────────────────────────────────────────────────────────
-static int last_min = -1, last_cursor = -1, last_frame = -1, last_z = -2;
+static int last_min = -1, last_cursor = -1, last_frame = -1, last_z = -2, last_deck = -1;
 
 static struct tm clock_now(void) {
   time_t s = time(NULL);
@@ -410,13 +588,14 @@ static void step(void) {
   struct tm t = clock_now();
   gboolean night = t.tm_hour >= 22 || t.tm_hour < 7;
   cat_tick(g_get_monotonic_time() / 1e6, night);
+  deck = deck_tick();
   int minute = t.tm_yday * 1440 + t.tm_hour * 60 + t.tm_min, cursor = t.tm_sec % 2 == 0;
   if (minute != last_min) {
     set_light(t.tm_hour + t.tm_min / 60.0);
     draw_still(&t);
     drop_unused();
-  } else if (cursor == last_cursor && cat.frame == last_frame && cat.z == last_z) return;
-  last_min = minute; last_cursor = cursor; last_frame = cat.frame; last_z = cat.z;
+  } else if (cursor == last_cursor && cat.frame == last_frame && cat.z == last_z && deck == last_deck) return;
+  last_min = minute; last_cursor = cursor; last_frame = cat.frame; last_z = cat.z; last_deck = deck;
   draw_frame(&t, cursor);
   damage();
 }
@@ -519,7 +698,11 @@ static gboolean on_step(gpointer d) {
   static int n;
   static gboolean hidden;
   if (desktop_mode && n++ % FPS == 0) hidden = covered();
-  if (frame && !hidden) step();
+  if (frame && !hidden) {
+    step();
+    static int s;
+    if (widget_on[W_SYS] && s++ % (2 * FPS) == 0) { load_sample(); refresh_widget(W_SYS); }
+  }
   return G_SOURCE_CONTINUE;
 }
 
@@ -552,8 +735,6 @@ static gboolean on_leave(GtkWidget *w, GdkEventCrossing *e, gpointer d) {
   return FALSE;
 }
 
-static char *data_file(const char *name) { return g_build_filename(g_get_user_data_dir(), "pixel-desk", name, NULL); }
-
 static void menu_open(GtkMenuItem *m, gpointer d) { (void)m; (void)d; open_icon(selected); }
 static void menu_folder(GtkMenuItem *m, gpointer d) {
   (void)m; (void)d;
@@ -564,7 +745,7 @@ static void menu_folder(GtkMenuItem *m, gpointer d) {
 }
 static void menu_sort(GtkMenuItem *m, gpointer d) {
   (void)m; (void)d;
-  for (guint i = 0; i < icons->len; i++) ((DeskIcon *)icons->pdata[i])->x = -1;
+  for (guint i = 0; i < icons->len; i++) if (!is_widget(icons->pdata[i])) ((DeskIcon *)icons->pdata[i])->x = -1;
   layout_icons();
   desk_icons_save(icons, slots_file);
 }
@@ -581,6 +762,21 @@ static void menu_theme(GtkMenuItem *m, gpointer d) {
   step();
 }
 
+static void menu_widget(GtkMenuItem *m, gpointer d) {
+  (void)m;
+  int k = GPOINTER_TO_INT(d);
+  widget_on[k] = !widget_on[k];
+  widgets_file(TRUE);
+  load_icons();
+}
+
+static void add_toggle(GtkWidget *menu, const char *label, WidgetKind k) {
+  GtkWidget *it = gtk_check_menu_item_new_with_label(label);
+  gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(it), widget_on[k]);
+  g_signal_connect(it, "activate", G_CALLBACK(menu_widget), GINT_TO_POINTER(k));
+  gtk_menu_shell_append(GTK_MENU_SHELL(menu), it);
+}
+
 static void add_item(GtkWidget *menu, const char *label, GCallback cb) {
   GtkWidget *it = gtk_menu_item_new_with_label(label);
   g_signal_connect(it, "activate", cb, NULL);
@@ -589,10 +785,12 @@ static void add_item(GtkWidget *menu, const char *label, GCallback cb) {
 
 static void popup(GdkEvent *e, int i) {
   GtkWidget *m = gtk_menu_new();
-  if (i >= 0) add_item(m, "Abrir", G_CALLBACK(menu_open));
+  if (i >= 0 && !is_widget(icons->pdata[i])) add_item(m, "Abrir", G_CALLBACK(menu_open));
   else {
     add_item(m, "Ordenar iconos", G_CALLBACK(menu_sort));
     add_item(m, "Abrir la carpeta del escritorio", G_CALLBACK(menu_folder));
+    add_toggle(m, "Widget de música", W_MUSIC);
+    add_toggle(m, "Widget de CPU y RAM", W_SYS);
     add_item(m, theme ? "Tema oscuro" : "Tema claro", G_CALLBACK(menu_theme));
     add_item(m, "Salir de pixel-desk", G_CALLBACK(gtk_main_quit));
   }
@@ -605,7 +803,11 @@ static void popup(GdkEvent *e, int i) {
 static gboolean on_press(GtkWidget *w, GdkEventButton *e, gpointer d) {
   (void)w; (void)d;
   int i = icon_at(e->x, e->y);
-  if (e->type == GDK_2BUTTON_PRESS && e->button == 1) { dragging = -1; open_icon(i); return TRUE; }
+  if (e->type == GDK_2BUTTON_PRESS && e->button == 1) {
+    dragging = -1;
+    if (i >= 0 && !is_widget(icons->pdata[i])) open_icon(i);
+    return TRUE;
+  }
   if (e->type != GDK_BUTTON_PRESS) return TRUE;
   highlight(&selected, i);
   if (e->button == 3) popup((GdkEvent *)e, i);
@@ -620,13 +822,18 @@ static gboolean on_release(GtkWidget *w, GdkEventButton *e, gpointer d) {
   if (moved) {
     GdkRectangle r;
     cell_rect(dragging, &r);
-    int x = CLAMP((int)floor((r.x + e->x - press_x - room_for.x) / cell_w + 0.5), 0, cols - 1);
+    int x = CLAMP((int)floor((r.x + e->x - press_x - room_for.x) / cell_w + 0.5), 0, cols - it->w);
     int y = CLAMP((int)floor((r.y + e->y - press_y - room_for.y) / cell_h + 0.5), 0, rows - 1);
     int other = icon_in(x, y);
-    if (other >= 0) { DeskIcon *o = icons->pdata[other]; o->x = it->x; o->y = it->y; }   // ocupado: se cambian
-    it->x = x; it->y = y;
+    DeskIcon *o = other >= 0 && other != dragging ? icons->pdata[other] : NULL;
+    if (fits(x, y, it->w, dragging)) { it->x = x; it->y = y; }
+    else if (o && o->w == it->w && o->x == x) { o->x = it->x; o->y = it->y; it->x = x; it->y = y; }   // ocupado: se cambian
+    // Un widget y un icono no se apartan: vuelve a su sitio.
     desk_icons_save(icons, slots_file);
     gtk_widget_queue_draw(area);
+  } else {
+    const char *cmd = music_button(dragging, e->x, e->y);
+    if (cmd) music_command(cmd);
   }
   dragging = -1;
   return TRUE;
@@ -715,7 +922,10 @@ int main(int argc, char **argv) {
   }
   theme = theme_arg && g_str_has_prefix(theme_arg, "light");
   slots_file = data_file("icons-mini");
-  icons = desk_icons_load(slots_file);
+  widgets_file(FALSE);
+  read_icons();
+  load_sample();
+  music_start(on_music);
 
   struct tm t = clock_now();
   cat_enter(SIT, g_get_monotonic_time() / 1e6, t.tm_hour >= 22 || t.tm_hour < 7);

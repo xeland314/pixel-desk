@@ -1,13 +1,15 @@
 // Iconos del escritorio: lo que hay en ~/Desktop, sobre la escena del cuarto 1.
 //
-//	GET  /api/desktop            lista con el dibujo de cada icono; con
+//	GET  /api/desktop            {icons, widgets}: el dibujo de cada icono y dónde va; con
 //	                             If-None-Match responde 304 si la carpeta sigue igual
 //	POST /api/desktop/open?id=…  abre uno (solo lo que está en la carpeta)
 //	POST /api/desktop/slots      guarda los huecos: {"archivo": [x, y], …}
+//	GET  /api/desktop/load       contadores de CPU y memoria para el widget
 //
 // Leer la carpeta, convertir a pixel-art y abrir está en icons.c, que comparte
 // con la versión mínima (mini/). GTK solo se toca desde su hilo, así que cada
-// llamada viaja en un g_idle_add. Se apagan con "icons": false en layout.json.
+// llamada viaja en un g_idle_add. Se apagan con "icons": false en layout.json;
+// "widgets": ["music", "sys"] elige los widgets.
 package main
 
 /*
@@ -57,6 +59,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unsafe"
@@ -69,6 +73,19 @@ type deskIcon struct {
 	RGBA []byte  `json:"rgba"` // grid×grid×4, en base64
 	Slot *[2]int `json:"slot,omitempty"`
 }
+
+type deskWidget struct {
+	ID   string  `json:"id"`
+	Slot *[2]int `json:"slot,omitempty"`
+}
+
+type deskItems struct {
+	Icons   []deskIcon   `json:"icons"`
+	Widgets []deskWidget `json:"widgets"`
+}
+
+// Los ids de widget llevan «/» delante: no pueden chocar con un archivo.
+var knownWidgets = []string{"music", "sys"}
 
 var deskMu sync.Mutex // archivo de huecos y conversión de iconos
 
@@ -94,21 +111,63 @@ func validIcon(dir, id string) bool {
 	return err == nil
 }
 
-// parseIconsFlag lee "icons" de layout.json; si falta, los iconos se ven.
-func parseIconsFlag(data []byte) bool {
+// parseDeskLayout lee "icons" y "widgets" de layout.json; lo que falte, se ve.
+func parseDeskLayout(data []byte) (icons bool, widgets []string) {
 	l := struct {
-		Icons *bool `json:"icons"`
+		Icons   *bool     `json:"icons"`
+		Widgets *[]string `json:"widgets"`
 	}{}
-	return json.Unmarshal(data, &l) != nil || l.Icons == nil || *l.Icons
-}
-
-func iconsEnabled() bool {
-	for _, p := range layoutConfigPaths() {
-		if b, err := os.ReadFile(p); err == nil {
-			return parseIconsFlag(b)
+	if json.Unmarshal(data, &l) != nil {
+		return true, knownWidgets
+	}
+	icons = l.Icons == nil || *l.Icons
+	if l.Widgets == nil {
+		return icons, knownWidgets
+	}
+	for _, w := range *l.Widgets {
+		if slices.Contains(knownWidgets, w) && !slices.Contains(widgets, w) {
+			widgets = append(widgets, w)
 		}
 	}
-	return true
+	return icons, widgets
+}
+
+func deskLayout() (bool, []string) {
+	for _, p := range layoutConfigPaths() {
+		if b, err := os.ReadFile(p); err == nil {
+			return parseDeskLayout(b)
+		}
+	}
+	return true, knownWidgets
+}
+
+// parseLoad saca los contadores de /proc/stat (acumulados desde el arranque:
+// el % lo calcula la página entre dos lecturas) y la memoria en bytes.
+func parseLoad(stat, meminfo string) map[string]uint64 {
+	out := map[string]uint64{}
+	first, _, _ := strings.Cut(stat, "\n")
+	for i, f := range strings.Fields(first) {
+		if i == 0 || i > 8 {
+			continue
+		}
+		n, _ := strconv.ParseUint(f, 10, 64)
+		out["total"] += n
+		if i == 4 || i == 5 { // idle + iowait
+			out["idle"] += n
+		}
+	}
+	mem := map[string]uint64{}
+	for _, ln := range strings.Split(meminfo, "\n") {
+		if f := strings.Fields(ln); len(f) >= 2 {
+			n, _ := strconv.ParseUint(f[1], 10, 64)
+			mem[f[0]] = n * 1024
+		}
+	}
+	out["mem_total"] = mem["MemTotal:"]
+	if mem["MemAvailable:"] <= mem["MemTotal:"] {
+		out["mem_used"] = mem["MemTotal:"] - mem["MemAvailable:"]
+	}
+	return out
 }
 
 func loadDeskIcons() []deskIcon {
@@ -135,8 +194,20 @@ func loadDeskIcons() []deskIcon {
 func init() {
 	extraRoutes = append(extraRoutes, func(mux *http.ServeMux, authed func(http.HandlerFunc) http.HandlerFunc) {
 		dir := C.GoString(C.desk_dir())
-		if !iconsEnabled() {
+		icons, widgets := deskLayout()
+		if !icons {
 			dir = ""
+		}
+		loadWidgets := func() []deskWidget {
+			slots, out := readSlots(), []deskWidget{}
+			for _, id := range widgets {
+				w := deskWidget{ID: "/" + id}
+				if s, ok := slots[w.ID]; ok {
+					w.Slot = &s
+				}
+				out = append(out, w)
+			}
+			return out
 		}
 		post := func(h http.HandlerFunc) http.HandlerFunc {
 			return authed(func(w http.ResponseWriter, r *http.Request) {
@@ -148,13 +219,12 @@ func init() {
 			})
 		}
 		mux.HandleFunc("/api/desktop", authed(func(w http.ResponseWriter, r *http.Request) {
-			st, err := os.Stat(dir)
-			if dir == "" || err != nil {
-				sendJSON(w, []deskIcon{})
-				return
-			}
 			// La fecha de la carpeta cambia al añadir, quitar o renombrar.
-			tag := fmt.Sprintf(`"%d"`, st.ModTime().UnixNano())
+			tag := `"sin-carpeta"`
+			st, err := os.Stat(dir)
+			if err == nil {
+				tag = fmt.Sprintf(`"%d"`, st.ModTime().UnixNano())
+			}
 			w.Header().Set("ETag", tag)
 			if r.Header.Get("If-None-Match") == tag {
 				w.WriteHeader(http.StatusNotModified)
@@ -162,7 +232,14 @@ func init() {
 			}
 			deskMu.Lock()
 			defer deskMu.Unlock()
-			sendJSON(w, loadDeskIcons())
+			out := deskItems{Icons: []deskIcon{}, Widgets: loadWidgets()}
+			if err == nil {
+				out.Icons = loadDeskIcons()
+			}
+			sendJSON(w, out)
+		}))
+		mux.HandleFunc("/api/desktop/load", authed(func(w http.ResponseWriter, r *http.Request) {
+			sendJSON(w, parseLoad(readFile("/proc/stat"), readFile("/proc/meminfo")))
 		}))
 		mux.HandleFunc("/api/desktop/open", post(func(w http.ResponseWriter, r *http.Request) {
 			id := r.URL.Query().Get("id")
@@ -182,7 +259,7 @@ func init() {
 				return
 			}
 			for id := range in {
-				if !validIcon(dir, id) {
+				if !validIcon(dir, id) && !slices.Contains(knownWidgets, strings.TrimPrefix(id, "/")) {
 					delete(in, id)
 				}
 			}

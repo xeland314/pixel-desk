@@ -120,7 +120,7 @@ No se editan a mano: salen de la escena 3D de pixel-desk (`cat.js`,
 node tools/export/export.mjs       # necesita Chrome y Node 22
 ```
 
-Busca pixel-desk en `../this_pc/pixel-desk`; se cambia con `PIXEL_DESK=/ruta`.
+Usa el `web/` de este mismo repositorio; se cambia con `PIXEL_DESK=/ruta`.
 La miniatura (`drawable-nodpi/thumbnail.png`) es una captura y no se regenera sola.
 
 ## Licencia
