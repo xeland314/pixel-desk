@@ -220,9 +220,10 @@ opción por defecto es compilar ese código. Opciones (tras `bash -s --` si usas
 | Opción | Qué hace |
 |---|---|
 | `--deb` / `--source` | elige sin preguntar: paquete `.deb` o compilar |
+| `--mini` | la [versión mínima en C](#-versión-mínima-en-c), para equipos antiguos; se combina con las demás |
 | `--deps` | al compilar, instala antes las dependencias (apt, dnf, pacman o zypper; pide sudo) |
 | `--autostart` | lo arranca como fondo de escritorio al iniciar sesión (no pisa un autoarranque tuyo) |
-| `--uninstall` | quita lo instalado, paquete o compilado; deja tu configuración y tus datos |
+| `--uninstall` | quita lo instalado, paquete o compilado (con `--mini`, solo la mínima); deja tu configuración y tus datos |
 | `--ref REF` | al compilar, otra rama o etiqueta; con `--deb`, otra Release (`v0.1.0`) |
 
 El paquete deja `/usr/bin/pixel-desk` y el resto en `/usr/share/pixel-desk`.
@@ -259,10 +260,14 @@ los iconos: sin WebKit, OpenGL, Go ni npm. Pensada para equipos antiguos, donde
 la versión completa no arranca si la gráfica no llega a WebGL2.
 
 ```bash
-sudo apt install gcc make pkg-config libgtk-3-dev libglib2.0-dev-bin
-make -C mini
-mini/pixel-desk-mini --desktop      # como fondo; --help para el resto
+curl -fsSL https://raw.githubusercontent.com/xeland314/pixel-desk/main/install.sh | bash -s -- --mini
+pixel-desk-mini --desktop           # como fondo; --help para el resto
 ```
+
+Es un paquete aparte (`pixel-desk-mini_*.deb`), para no arrastrar WebKit, y
+puede convivir con la completa. `--autostart` deja como fondo la última que
+instales con esa opción. Para compilarla a mano: `make -C mini` (gcc, make,
+pkg-config y las cabeceras de GTK 3).
 
 Clic derecho en la pared: ordenar iconos, encender o apagar los widgets, tema
 claro u oscuro y salir. No tiene cuartos, paneles ni clima.
@@ -432,7 +437,7 @@ Se escriben de forma atómica, y si un archivo aparece corrupto se aparta como
 
 ```
 install.sh          instalador (curl | bash o desde el clon)
-packaging/          build-deb.sh: paquete .deb (lo publica .github/workflows/deb.yml)
+packaging/          build-deb.sh: paquetes .deb (lo publica .github/workflows/deb.yml)
 main.go             servidor local + ventana GTK/WebKit + lanzador + portapapeles
 board.go            API del tablero          calendar.go   API del calendario + ICS
 sysinfo.go          monitor (/proc, /sys)    rack.go       comprobaciones del rack
