@@ -26,26 +26,23 @@ class CatPicker(private val activity: Activity, private val style: Style, privat
         val now = CatLook.current(activity)
         val presets = CatLook.presets(assets)
         val looks = if (presets.any { it.same(now) }) presets else listOf(now) + presets
-        val frames = JSONObject(assets.open("dark/scene.json").use { it.readBytes().decodeToString() }).getJSONArray("frames").let { a ->
-            Array(a.length()) { i -> a.getJSONArray(i).let { f -> IntArray(f.length()) { f.getInt(it) } } }
-        }
+        // El primer cuadro: sentado y mirando.
+        val f = JSONObject(assets.open("dark/scene.json").use { it.readBytes().decodeToString() })
+            .getJSONArray("frames").getJSONArray(0).let { a -> IntArray(4) { a.getInt(it) } }
         val theme = if (activity.resources.getBoolean(R.bool.light)) "light" else "dark"
         // Tan grande como quepan cuatro por fila, en píxeles enteros.
         val room = activity.resources.displayMetrics.widthPixels - 40 * u
-        val scale = (room / 4 / (frames[0][2] + 4)).coerceIn(1, 2 * u)
+        val scale = (room / 4 / (f[2] + 4)).coerceIn(1, 2 * u)
 
         val grid = GridLayout(activity).apply { columnCount = 4 }
-        for (look in looks) {
-            val f = frames[0]                       // sentado y mirando
-            val sheet = look.sheet(assets, theme, "day", frames)
-            val small = Bitmap.createBitmap(sheet, f[0], f[1], f[2], f[3])
+        for ((look, small) in looks.zip(CatLook.faces(assets, theme, f, looks))) {
             val face = BitmapDrawable(activity.resources, Bitmap.createScaledBitmap(small, f[2] * scale, f[3] * scale, false))
             val label = look.name.ifBlank { activity.getString(R.string.my_cat) }
             grid.addView(LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(2 * scale, 3 * u, 2 * scale, 3 * u)
                 if (look.same(now)) background = framed(style.panel2)
+                setPadding(2 * scale, 3 * u, 2 * scale, 3 * u)      // después: el marco trae el suyo
                 contentDescription = label
                 addView(ImageView(activity).apply { setImageDrawable(face) })
                 addView(TextView(activity).apply {

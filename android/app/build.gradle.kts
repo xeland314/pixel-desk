@@ -10,8 +10,8 @@ android {
         applicationId = "com.xeland314.pixeldesk"
         minSdk = 27                    // WallpaperColors y lockHardwareCanvas
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.2.1"
     }
 
     buildTypes {
