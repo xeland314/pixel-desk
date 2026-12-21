@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copia de tokens.css y light.css de pixel-desk; el modo oscuro, en values-night. -->
+<resources>
+    <color name="icon_background">#0b0b0b</color>
+    <color name="panel">#f6f6f6</color>
+    <color name="panel_2">#ececec</color>
+    <color name="line">#d4d4d4</color>
+    <color name="ink">#0f172b</color>
+    <color name="muted">#6b6b6b</color>
+    <color name="halo">#ffffff</color>
+    <color name="accent">#f97316</color>
+    <color name="outline">#483025</color>
+    <color name="rust">#c66624</color>
+    <color name="orange">#f1a449</color>
+    <color name="cream">#f9e6c6</color>
+    <color name="work">#3fd0e0</color>
+</resources>

@@ -240,6 +240,48 @@ sha512 comprobada. La instalación compilada deja:
 | `~/.local/share/pixel-desk/scripts/` | el script del tocadiscos |
 | `~/.local/share/applications/pixel-desk.desktop` | entrada en el menú |
 
+## 🗂️ Iconos del escritorio
+
+Lo que tengas en la carpeta del escritorio (`~/Desktop` o la que diga
+`xdg-user-dirs`) sale sobre la escena, convertido a pixel-art al vuelo con el
+mismo método que `theme/icons.py`. Doble clic o `Enter` abre; arrastrar mueve y
+el sitio se recuerda. Un lanzador `.desktop` sin permiso de ejecución pregunta
+antes de ejecutarse. Para no verlos, `"icons": false` en `layout.json`.
+
+En la misma rejilla hay dos **widgets**: música (carátula, título y botones del
+reproductor, por MPRIS) y CPU/RAM. Se arrastran igual. `"widgets": ["sys"]` en
+`layout.json` elige cuáles; `[]`, ninguno.
+
+## 🪶 Versión mínima en C
+
+[`mini/`](mini/) es solo la habitación con el gato, el reloj, el calendario y
+los iconos: sin WebKit, OpenGL, Go ni npm. Pensada para equipos antiguos, donde
+la versión completa no arranca si la gráfica no llega a WebGL2.
+
+```bash
+sudo apt install gcc make pkg-config libgtk-3-dev libglib2.0-dev-bin
+make -C mini
+mini/pixel-desk-mini --desktop      # como fondo; --help para el resto
+```
+
+Clic derecho en la pared: ordenar iconos, encender o apagar los widgets, tema
+claro u oscuro y salir. No tiene cuartos, paneles ni clima.
+
+## 📱 Android
+
+[`android/`](android/) es la habitación como fondo animado e inicio de móvil, en
+Kotlin sin dependencias. Las tres versiones comparten el arte, con la escena 3D
+de `web/` como única fuente:
+
+```
+web/ (three.js) ──► android/tools/export ──► sprites ──► android/ y mini/
+```
+
+```bash
+npm install && node android/tools/export/export.mjs   # vuelve a hornear los sprites
+mini/bake.py                                          # y sus índices para la versión en C
+```
+
 ## 🚀 Uso (desarrollo)
 
 ```bash
@@ -379,7 +421,8 @@ Convierte las apps instaladas, los tipos de archivo y los dispositivos
 | `~/.config/pixel-desk/calendar.json` | suscripciones ICS |
 | `~/.config/pixel-desk/monitor.json` | pantallas del monitor y servidores remotos |
 | `~/.config/pixel-desk/apps.json` | objetos del escritorio y qué abren |
-| `~/.config/pixel-desk/layout.json` | qué cuartos se ven y en qué orden (`rooms`; se lee al arrancar) |
+| `~/.config/pixel-desk/layout.json` | qué cuartos se ven y en qué orden (`rooms`) y si salen los iconos (`icons`); se lee al arrancar |
+| `~/.local/share/pixel-desk/icons-web.json`, `icons-mini` | sitio de cada icono del escritorio (versión web y mínima) |
 
 Se escriben de forma atómica, y si un archivo aparece corrupto se aparta como
 `*.corrupto-<fecha>` en vez de perderse.
@@ -395,11 +438,15 @@ board.go            API del tablero          calendar.go   API del calendario + 
 sysinfo.go          monitor (/proc, /sys)    rack.go       comprobaciones del rack
 netdata.go          monitor de otras máquinas vía Netdata
 snippets.go         bóveda de comandos       bitacora.go   bitácora y exportación
+desktop.go icons.c  iconos de ~/Desktop en pixel-art (icons.c lo comparte mini/)
+mini/               versión mínima en C con GTK3, sin WebKit
+android/            fondo animado e inicio para Android (Kotlin)
 mpris.go            tocadiscos ↔ reproductor por D-Bus
 config/             apps.json, monitor.json, rack.json, calendar.json, weather.json y layout.json de ejemplo
 web/desk.js         la escena (habitación, objetos, selección, entrada)
 web/cat.js          el gato: poses y rutinas (siesta, estiramiento, panza)
 web/rooms.js        gestor de cuartos        web/rooms/    tablero, monitor, calendario, rack
+web/icons.js        iconos del escritorio    web/widgets.js  música y CPU/RAM
 web/panels.js       paneles modales          web/panels/   bóveda de comandos y bitácora
 web/desk.css        HUD y etiquetas
 web/assets/styles/  tokens.css (copia de social-media/shared) y light.css

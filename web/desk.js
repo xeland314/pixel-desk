@@ -11,6 +11,7 @@ import monitor from './rooms/monitor.js';
 import calendar from './rooms/calendar.js';
 import rack from './rooms/rack.js';
 import { createPanels } from './panels.js';
+import { createDeskIcons } from './icons.js';
 import { WEATHER_CATS, POLL_MS, isAnimated, drawClouds, drawWeather, nextFlash, createGodRays } from './scene/weather.js';
 import { buildCat } from './cat.js';
 import { createLighting, LAYER_FX } from './scene/lighting.js';
@@ -712,11 +713,13 @@ addEventListener('resize', resize);
 // (16 pasos) con el tocadiscos seleccionado.
 let music = null;        // { player, status, title, artist, art }
 let artId = '';
+let art = null;          // carátula 24×24 de artId, cuando llega
+let tellMusic = () => {};
 async function loadArt() {
   const id = artId;
   try {
     const r = await fetch('/api/music/art', { headers: { 'X-Desk-Token': TOKEN } });
-    if (r.ok && id === artId) { turntable.setArt(await createImageBitmap(await r.blob())); dirty = true; }
+    if (r.ok && id === artId) { art = await createImageBitmap(await r.blob()); turntable.setArt(art); tellMusic(); dirty = true; }
   } catch (err) {
     console.warn('music art', err);
   }
@@ -725,7 +728,8 @@ function applyMusic() {
   const cat = items.find((i) => i.id === 'launcher');
   if (cat && cat.tick && cat.tick.setMusic) cat.tick.setMusic(!!music && music.status === 'Playing');
   const id = (music && music.art) || '';
-  if (id !== artId) { artId = id; if (id) loadArt(); }
+  if (id !== artId) { artId = id; art = null; if (id) loadArt(); }
+  tellMusic();
 }
 let musicAt = -99;
 let musicBusy = false;
@@ -788,6 +792,19 @@ const panels = createPanels({
     theme: THEME,
     api: (path, init = {}) => fetch(path, { ...init, headers: { ...(init.headers || {}), 'X-Desk-Token': TOKEN } }),
   },
+});
+
+createDeskIcons({
+  parent: document.getElementById('room-desk'),
+  px: PX,
+  active: () => rooms.deskVisible() && !panels.isOpen(),
+  widgets: {
+    active: () => rooms.deskVisible(),
+    api: (path) => fetch(path, { headers: { 'X-Desk-Token': TOKEN } }),
+    musicCmd,
+    onMusic: (fn) => { tellMusic = () => fn(music, art); tellMusic(); },
+  },
+  api: (path, init = {}) => fetch(path, { ...init, headers: { ...(init.headers || {}), 'X-Desk-Token': TOKEN } }),
 });
 
 // ── HUD ─────────────────────────────────────────────────────────────────────
