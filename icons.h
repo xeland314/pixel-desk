@@ -23,3 +23,5 @@ gboolean desk_slot(GKeyFile *saved, const char *id, int *x, int *y);
 gboolean desk_icons_save(GPtrArray *icons, const char *slots);
 /** Abre el elemento `id`. Pregunta antes de ejecutar un .desktop sin permiso de ejecución. Hilo de GTK. */
 gboolean desk_icon_open(const char *id, GtkWindow *parent);
+/** Pregunta y mueve el elemento `id` a la papelera; nunca borra del todo. Hilo de GTK. */
+gboolean desk_icon_trash(const char *id, GtkWindow *parent);

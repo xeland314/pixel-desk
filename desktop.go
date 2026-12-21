@@ -3,13 +3,15 @@
 //	GET  /api/desktop            {icons, widgets}: el dibujo de cada icono y dónde va; con
 //	                             If-None-Match responde 304 si la carpeta sigue igual
 //	POST /api/desktop/open?id=…  abre uno (solo lo que está en la carpeta)
+//	POST /api/desktop/trash?id=… lo mueve a la papelera, tras preguntar
+//	POST /api/desktop/folder     abre la carpeta en el gestor de archivos
 //	POST /api/desktop/slots      guarda los huecos: {"archivo": [x, y], …}
 //	GET  /api/desktop/load       contadores de CPU y memoria para el widget
 //
 // Leer la carpeta, convertir a pixel-art y abrir está en icons.c, que comparte
 // con la versión mínima (mini/). GTK solo se toca desde su hilo, así que cada
 // llamada viaja en un g_idle_add. Se apagan con "icons": false en layout.json;
-// "widgets": ["music", "sys"] elige los widgets.
+// "widgets": ["music", "sys", "calendar", "board", "rack"] elige los widgets.
 package main
 
 /*
@@ -49,6 +51,12 @@ static gboolean pd_open_idle(gpointer id) {
   return G_SOURCE_REMOVE;
 }
 static void pd_open(const char *id) { g_idle_add(pd_open_idle, g_strdup(id)); }
+static gboolean pd_trash_idle(gpointer id) {
+  desk_icon_trash(id, NULL);
+  g_free(id);
+  return G_SOURCE_REMOVE;
+}
+static void pd_trash(const char *id) { g_idle_add(pd_trash_idle, g_strdup(id)); }
 */
 import "C"
 
@@ -57,6 +65,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -85,7 +94,8 @@ type deskItems struct {
 }
 
 // Los ids de widget llevan «/» delante: no pueden chocar con un archivo.
-var knownWidgets = []string{"music", "sys"}
+// calendar, board y rack abren su cuarto; la página los omite si no está en "rooms".
+var knownWidgets = []string{"music", "sys", "calendar", "board", "rack"}
 
 var deskMu sync.Mutex // archivo de huecos y conversión de iconos
 
@@ -241,15 +251,27 @@ func init() {
 		mux.HandleFunc("/api/desktop/load", authed(func(w http.ResponseWriter, r *http.Request) {
 			sendJSON(w, parseLoad(readFile("/proc/stat"), readFile("/proc/meminfo")))
 		}))
-		mux.HandleFunc("/api/desktop/open", post(func(w http.ResponseWriter, r *http.Request) {
-			id := r.URL.Query().Get("id")
-			if !validIcon(dir, id) {
-				http.Error(w, "id desconocido", http.StatusNotFound)
+		withIcon := func(do func(id *C.char)) http.HandlerFunc {
+			return post(func(w http.ResponseWriter, r *http.Request) {
+				id := r.URL.Query().Get("id")
+				if !validIcon(dir, id) {
+					http.Error(w, "id desconocido", http.StatusNotFound)
+					return
+				}
+				cid := C.CString(id)
+				defer C.free(unsafe.Pointer(cid))
+				do(cid)
+				w.WriteHeader(http.StatusAccepted)
+			})
+		}
+		mux.HandleFunc("/api/desktop/open", withIcon(func(id *C.char) { C.pd_open(id) }))
+		mux.HandleFunc("/api/desktop/trash", withIcon(func(id *C.char) { C.pd_trash(id) }))
+		mux.HandleFunc("/api/desktop/folder", post(func(w http.ResponseWriter, r *http.Request) {
+			if dir == "" {
+				http.Error(w, "sin carpeta", http.StatusNotFound)
 				return
 			}
-			cid := C.CString(id)
-			defer C.free(unsafe.Pointer(cid))
-			C.pd_open(cid)
+			openURI((&url.URL{Scheme: "file", Path: dir}).String())
 			w.WriteHeader(http.StatusAccepted)
 		}))
 		mux.HandleFunc("/api/desktop/slots", post(func(w http.ResponseWriter, r *http.Request) {

@@ -5,9 +5,10 @@ import (
 	"time"
 )
 
-// summary cuenta los nodos en 'bad' y 'warn' (a partir de status()).
+// summary cuenta los nodos por nivel (a partir de status()). Los que aún no se
+// han comprobado solo salen en 'total'.
 func (s *rackState) summary() map[string]int {
-	bad, warn := 0, 0
+	bad, warn, ok := 0, 0, 0
 	nodes, _ := s.status()["nodes"].(map[string]any)
 	for _, v := range nodes {
 		m, _ := v.(map[string]any)
@@ -16,9 +17,11 @@ func (s *rackState) summary() map[string]int {
 			bad++
 		case "warn":
 			warn++
+		case "ok":
+			ok++
 		}
 	}
-	return map[string]int{"bad": bad, "warn": warn}
+	return map[string]int{"bad": bad, "warn": warn, "ok": ok, "total": len(nodes)}
 }
 
 func init() {

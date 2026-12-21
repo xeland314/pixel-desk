@@ -5,7 +5,7 @@
 //    una máscara (profundidad compartida: lo tapado por otros no se contornea).
 // Solo se ejecuta cuando la escena está sucia; no hay render continuo.
 import * as THREE from '../vendor/three.module.js';
-import { LAYER_FX } from './lighting.js';
+import { LAYER_FX, LAYER_MASK } from './lighting.js';
 
 const vert = `
 varying vec2 vUv;
@@ -98,7 +98,7 @@ export function createPostFx({ renderer, scene, camera, outlineColor, levels = 2
   let target = null;
   function setTarget(group) {
     // Los planos translúcidos (capa LAYER_FX: «Z», notas, rayos…) no cuentan.
-    const mark = (on) => (o) => { if (!o.layers.isEnabled(LAYER_FX)) { if (on) o.layers.enable(1); else o.layers.disable(1); } };
+    const mark = (on) => (o) => { if (o.layers.isEnabled(LAYER_MASK)) o.material.uniforms.on.value = on ? 1 : 0; else if (!o.layers.isEnabled(LAYER_FX)) { if (on) o.layers.enable(1); else o.layers.disable(1); } };
     if (target) target.traverse(mark(false));
     target = group;
     if (target) target.traverse(mark(true));
@@ -132,8 +132,10 @@ export function createPostFx({ renderer, scene, camera, outlineColor, levels = 2
       scene.overrideMaterial = white;
       camera.layers.set(1);
       renderer.render(scene, camera);
-      renderer.autoClear = true;
       scene.overrideMaterial = null;
+      camera.layers.set(LAYER_MASK);
+      renderer.render(scene, camera);
+      renderer.autoClear = true;
       camera.layers.mask = layers;
       scene.background = bg;
       renderer.setClearColor(savedClear, 1);

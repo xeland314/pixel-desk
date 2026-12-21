@@ -1,19 +1,21 @@
-// Gestor de cuartos de pixel-desk.
+// Ventanas de pixel-desk.
 //
-// El cuarto 1 es el escritorio 3D (desk.js). Los demás son módulos en
-// web/rooms/<id>.js con este contrato:
+// El escritorio (la escena con el gato, desk.js) está siempre a la vista. Los
+// demás cuartos son módulos en web/rooms/<id>.js que se abren en una ventana
+// por encima, desde su widget o con Tab, y dejan ver al gato debajo. Contrato:
 //
 //   export default {
 //     id: 'board',                      // nombre corto, sin espacios
-//     label: 'TABLERO',                 // texto de la pestaña del HUD
-//     hints: [['N', 'NUEVA'], ...],     // atajos que se muestran abajo
+//     label: 'TABLERO',                 // título de la ventana
+//     hints: [['N', 'NUEVA'], ...],     // atajos que se muestran en el pie
 //     mount(root, ctx) {                // se llama una vez, al arrancar
-//       // root: <div class="room-body"> vacío, ya colocado entre los HUD
+//       // root: <div class="room-body"> vacío, dentro de la ventana
 //       return {
-//         enter() {},                   // el cuarto pasa a verse
-//         leave() {},                   // el cuarto deja de verse
+//         enter() {},                   // la ventana se abre
+//         leave() {},                   // la ventana se cierra
 //         key(ev) { return false },     // true = tecla consumida
 //         step(n, now) {},              // cada paso de animación (8 por s)
+//         peek() {},                    // resumen para su widget (widgets.js)
 //       };                              // (todas opcionales)
 //     },
 //   };
@@ -22,147 +24,105 @@
 //     C,            // colores resueltos de los tokens (C.accent, C.panel, C.ok…)
 //     theme,        // 'dark' | 'light'
 //     api(path, init) → Promise<Response>   // fetch con el token puesto
-//     isActive()    // true si este cuarto es el visible
+//     isActive()    // true si su ventana está abierta
 //   }
 //
 // Estilos: usar var(--panel), var(--ink), var(--accent)… (cambian solos con
 // el tema) y las clases .px-panel / .px-title de desk.css.
 
-const STEP_MS = 125;    // un paso de animación (8 por s): la cámara salta, no desliza
-const SLIDE = [0.2, 0.4, 0.6, 0.8];   // 4 saltos; el quinto, el aterrizaje, llega a los 0,5 s
+const editing = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
-export function createRooms({ desk, modules, ctxBase, onChange }) {
-  const rooms = [desk, ...modules];
-  const nav = document.getElementById('rooms-nav');
-  const footer = document.getElementById('hints');
-  let index = 0;
-  let busy = false;
-  let pending = null;   // cambio pedido durante una transición
+const NOOP = { enter() {}, leave() {}, key: () => false, step() {}, peek: () => null };
 
-  // Contenedores de los módulos
-  rooms.forEach((room, i) => {
-    if (i === 0) {
-      room.section = document.getElementById('room-desk');
-      room.api = { enter() {}, leave() {}, key: () => false, step() {} };
-      return;
-    }
-    const section = document.createElement('section');
-    section.className = 'room';
-    section.id = `room-${room.id}`;
-    section.hidden = true;
+export function createRooms({ modules, ctxBase, onChange }) {
+  let index = 0;                       // 0 = ninguna abierta; n = modules[n - 1]
+  const rooms = modules.map((mod, i) => {
+    const win = document.createElement('section');
+    win.className = 'room-win px-panel accent';
+    win.id = `room-${mod.id}`;
+    win.hidden = true;
+    const bar = document.createElement('div');
+    bar.className = 'modal-bar';
+    const title = document.createElement('span');
+    title.className = 'px-title';
+    title.textContent = mod.label;
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'modal-close';
+    closeBtn.textContent = '✕';
+    closeBtn.title = 'Cerrar';
+    closeBtn.tabIndex = -1;            // Tab es nuestro: el foco no debe saltar a los botones
+    closeBtn.addEventListener('click', () => go(0));
+    bar.append(title, closeBtn);
     const body = document.createElement('div');
     body.className = 'room-body';
-    section.appendChild(body);
-    document.body.insertBefore(section, document.querySelector('.hud-top'));
-    room.section = section;
-    const ctx = { ...ctxBase, isActive: () => rooms[index] === room };
-    try {
-      room.api = { enter() {}, leave() {}, key: () => false, step() {}, ...(room.mount(body, ctx) || {}) };
-    } catch (err) {
-      console.error('cuarto', room.id, err);
-      body.textContent = `error al cargar ${room.id}`;
-      room.api = { enter() {}, leave() {}, key: () => false, step() {} };
-    }
-  });
-
-  function renderNav() {
-    nav.replaceChildren(...rooms.map((room, i) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.tabIndex = -1;    // Tab es nuestro: el foco no debe saltar a los botones
-      b.textContent = `${i + 1} ${room.label}`;
-      b.className = i === index ? 'on' : '';
-      b.addEventListener('click', () => go(i));
-      return b;
-    }));
-  }
-
-  function renderHints() {
-    const all = [...rooms[index].hints, ['TAB', 'CUARTO'], ['T', 'TEMA'], ['CTRL+Q', 'SALIR']];
-    footer.replaceChildren(...all.map(([k, text, id]) => {
+    const foot = document.createElement('div');
+    foot.className = 'modal-foot';
+    foot.append(...[...mod.hints, ['TAB', 'SIGUIENTE'], ['T', 'TEMA'], ['ESC', 'CERRAR']].map(([k, text]) => {
       const span = document.createElement('span');
       const b = document.createElement('b');
       b.textContent = k;
-      if (id) b.id = id;
       span.append(b, ` ${text}`);
       return span;
     }));
-  }
+    win.append(bar, body, foot);
+    document.body.append(win);
+    const ctx = { ...ctxBase, isActive: () => index === i + 1 };
+    let api;
+    try {
+      api = { ...NOOP, ...(mod.mount(body, ctx) || {}) };
+    } catch (err) {
+      console.error('cuarto', mod.id, err);
+      body.textContent = `error al cargar ${mod.id}`;
+      api = NOOP;
+    }
+    return { id: mod.id, win, api };
+  });
 
   function go(next) {
-    next = (next + rooms.length) % rooms.length;
-    if (busy) { pending = next; return; }
+    next = (next + rooms.length + 1) % (rooms.length + 1);
     if (next === index) return;
-    busy = true;
-    const from = rooms[index];
-    const to = rooms[next];
-    const dir = next > index ? 1 : -1;     // más alto: el contenido se va a la izquierda
-    from.api.leave();
-    onChange(index);                        // el escritorio, si entra o sale, se repinta
-    to.section.hidden = false;
-    let i = 0;
-    const pose = (t) => {
-      from.section.style.transform = `translateX(${-dir * t * 100}%)`;
-      to.section.style.transform = `translateX(${dir * (1 - t) * 100}%)`;
-    };
-    const tick = () => {
-      if (i < SLIDE.length) {
-        pose(SLIDE[i++]);
-        setTimeout(tick, STEP_MS);
-        return;
-      }
-      from.section.hidden = true;
-      from.section.style.transform = '';
-      to.section.style.transform = '';
-      index = next;
-      busy = false;
-      renderNav();
-      renderHints();
+    const from = rooms[index - 1], to = rooms[next - 1];
+    if (from) {
+      from.api.leave();
+      if (from.win.contains(document.activeElement)) document.activeElement.blur();
+      from.win.hidden = true;
+    }
+    index = next;
+    if (to) {
+      to.win.hidden = false;
       to.api.enter();
-      onChange(index);
-      if (pending !== null) { const p = pending; pending = null; go(p); }
-    };
-    tick();
+    }
+    onChange(index);
   }
-
-  const editing = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
-
-  renderNav();
-  renderHints();
 
   return {
     get index() { return index; },
-    onDesk: () => index === 0 && !busy,
-    deskVisible: () => index === 0 || busy,
-    go,
+    onDesk: () => index === 0,
+    has: (id) => rooms.some((r) => r.id === id),
+    open: (id) => go(rooms.findIndex((r) => r.id === id) + 1),
+    close: () => go(0),
+    peek: (id) => rooms.find((r) => r.id === id)?.api.peek(),
     /** true = la tecla ya se procesó y desk.js no debe tocarla. */
     handleKey(ev) {
+      const room = rooms[index - 1];
       if (editing(ev.target)) {
-        if (ev.key === 'Escape') rooms[index].api.key(ev);   // el cuarto decide cómo cancelar
+        if (ev.key === 'Escape' && room) room.api.key(ev);   // el cuarto decide cómo cancelar
         return true;
       }
       // WebKitGTK puede reportar Shift+Tab como ISO_Left_Tab: se mira también ev.code.
       if ((ev.key === 'Tab' || ev.code === 'Tab' || ev.key === 'ISO_Left_Tab') && !ev.ctrlKey && !ev.altKey) {
         ev.preventDefault();
-        const base = pending !== null ? pending : index;
-        go(base + (ev.shiftKey ? -1 : 1));
+        go(index + (ev.shiftKey ? -1 : 1));
         return true;
       }
-      if (busy) return true;     // en pleno desplazamiento nadie recibe teclas
-      if (index !== 0 && rooms[index].api.key(ev)) return true;
+      if (!room) return false;
+      if (room.api.key(ev)) return true;
+      if (ev.key === 'Escape') { go(0); return true; }
       return false;
     },
-    step(n, now) { for (const r of rooms) if (r !== rooms[0]) r.api.step(n, now); },
-    start(initial) {
-      if (initial > 0 && initial < rooms.length) {
-        rooms[0].section.hidden = true;
-        rooms[initial].section.hidden = false;
-        index = initial;
-        renderNav();
-        renderHints();
-        rooms[initial].api.enter();
-        onChange(index);
-      }
-    },
+    /** Clic en la escena: cierra la ventana, salvo que haya un texto a medias. */
+    clickOutside() { if (index && !editing(document.activeElement)) go(0); },
+    step(n, now) { for (const r of rooms) r.api.step(n, now); },
   };
 }

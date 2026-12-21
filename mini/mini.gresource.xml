@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gresources>
   <gresource prefix="/pixeldesk">
+    <file alias="sprites/cat-roles.png">cat-roles.png</file>
     <file alias="sprites/dark/day/room.png">dark/day/room.png</file>
     <file alias="sprites/dark/day/wall.png">dark/day/wall.png</file>
     <file alias="sprites/dark/day/desk.png">dark/day/desk.png</file>

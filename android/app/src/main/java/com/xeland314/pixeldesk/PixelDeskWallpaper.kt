@@ -131,13 +131,18 @@ class PixelDeskWallpaper : WallpaperService() {
             if (scene?.layout == layout && sceneTheme == theme()) return
             sceneTheme = theme()
             composed = null
-            scene = Scene(assets, sceneTheme, layout).also {
+            scene = Scene(assets, sceneTheme, layout, CatLook.current(this@PixelDeskWallpaper)).also {
                 if (cat == null) {
                     cat = Cat(it.anim)
                     deck = Deck(it.anim.getValue("arm"), it.anim.getValue("spin"))
                     resumeCat()
                 }
             }
+            render(force = true)
+        }
+
+        fun recat() {
+            scene?.look = CatLook.current(this@PixelDeskWallpaper)
             render(force = true)
         }
 
@@ -257,6 +262,11 @@ class PixelDeskWallpaper : WallpaperService() {
                 field = value
                 for (e in engines) e.look()
             }
+
+        /** Se ha elegido otro gato. */
+        fun recat() {
+            for (e in engines) e.recat()
+        }
 
         internal const val STEP_MS = 125L
         internal const val AWAY_MS = 1_000L

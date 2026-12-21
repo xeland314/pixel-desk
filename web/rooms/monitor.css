@@ -7,7 +7,12 @@
   display: grid;
   gap: calc(var(--u) * 4);
   padding: var(--u);
+  overflow-y: auto;          /* la ventana es baja: si no caben las filas, se desplaza */
 }
+
+.mon-wall::-webkit-scrollbar { width: calc(var(--u) * 3); }
+.mon-wall::-webkit-scrollbar-track { background: var(--panel-2); }
+.mon-wall::-webkit-scrollbar-thumb { background: var(--accent); }
 
 .mon-panel {
   position: relative;

@@ -100,13 +100,23 @@ class RoomView(context: Context, private val style: Style) : View(context) {
     /** La escena se hace con el encaje del inicio, para que los objetos caigan donde se tocan. */
     private fun rebuild() {
         if (width <= 0 || height <= 0 || scene != null) return
+        val look = CatLook.current(context)
         val theme = if (resources.getBoolean(R.bool.light)) "light" else "dark"
         composed = null
-        scene = Scene(context.assets, theme, style.layout).also {
+        scene = Scene(context.assets, theme, style.layout, look).also {
             cat = Cat(it.anim)
             deck = Deck(it.anim.getValue("arm"), it.anim.getValue("spin"))
             resumeCat()
         }
+        tick(animate = false, force = true)
+    }
+
+    /** Por si se ha cambiado de gato en los ajustes. */
+    fun recat() {
+        val scene = scene ?: return
+        val look = CatLook.current(context)
+        if (look.json == scene.look.json) return
+        scene.look = look
         tick(animate = false, force = true)
     }
 

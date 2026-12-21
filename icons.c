@@ -310,3 +310,26 @@ gboolean desk_icon_open(const char *id, GtkWindow *parent) {
   g_free(type); g_free(cmd); g_free(path);
   return ok;
 }
+
+// ── Borrar ──────────────────────────────────────────────────────────────────
+gboolean desk_icon_trash(const char *id, GtkWindow *parent) {
+  if (!desk_dir() || !*id || strchr(id, '/') || !strcmp(id, ".") || !strcmp(id, "..")) return FALSE;
+  char *path = g_build_filename(desk_dir(), id, NULL), *shown = g_filename_display_name(id);
+  GFile *f = g_file_new_for_path(path);
+  gboolean ok = FALSE;
+  GtkWidget *d = gtk_message_dialog_new(parent, GTK_DIALOG_MODAL, GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE, "¿Mover a la papelera?");
+  gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d), "«%s» dejará el escritorio. Podrás recuperarlo desde la papelera.", shown);
+  gtk_window_set_title(GTK_WINDOW(d), "pixel-desk");
+  gtk_dialog_add_buttons(GTK_DIALOG(d), "Cancelar", GTK_RESPONSE_CANCEL, "Mover a la papelera", GTK_RESPONSE_OK, NULL);
+  gtk_dialog_set_default_response(GTK_DIALOG(d), GTK_RESPONSE_OK);
+  int r = gtk_dialog_run(GTK_DIALOG(d));
+  gtk_widget_destroy(d);
+  if (r == GTK_RESPONSE_OK) {
+    GError *err = NULL;
+    ok = g_file_trash(f, NULL, &err);
+    if (!ok) { ask(parent, GTK_MESSAGE_ERROR, GTK_BUTTONS_CLOSE, "No se pudo mover a la papelera", err->message); g_error_free(err); }
+  }
+  g_object_unref(f);
+  g_free(shown); g_free(path);
+  return ok;
+}

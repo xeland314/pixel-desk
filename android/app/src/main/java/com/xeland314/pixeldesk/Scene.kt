@@ -15,7 +15,7 @@ import org.json.JSONObject
  * (assets/<tema>/<luz>). Lo quieto se guarda en [still] y solo se rehace al
  * cambiar la luz, la hora o el tamaño; en cada paso se copia y se pone el gato.
  */
-class Scene(private val assets: AssetManager, private val theme: String, val layout: Layout) {
+class Scene(private val assets: AssetManager, private val theme: String, val layout: Layout, look: CatLook) {
     private class Sprites(val room: Bitmap, val wall: Bitmap, val desk: Bitmap, val deck: Bitmap, val cat: Bitmap)
 
     private val spec = JSONObject(assets.open("$theme/scene.json").use { it.readBytes().decodeToString() })
@@ -35,6 +35,13 @@ class Scene(private val assets: AssetManager, private val theme: String, val lay
     private val frameCanvas = Canvas(frame)
 
     private val loaded = HashMap<String, Sprites>(2)
+
+    /** El gato que vive aquí. */
+    var look = look
+        set(value) {
+            field = value
+            loaded.clear()
+        }
     private var light: Light? = null
     private var hour = -1
     private var page: Page? = null
@@ -131,7 +138,7 @@ class Scene(private val assets: AssetManager, private val theme: String, val lay
 
     private fun sprites(light: String) = loaded.getOrPut(light) {
         fun load(name: String) = assets.open("$theme/$light/$name.png").use { BitmapFactory.decodeStream(it) }!!
-        Sprites(load("room"), load("wall"), load("desk"), load("deck"), load("cat"))
+        Sprites(load("room"), load("wall"), load("desk"), load("deck"), look.sheet(assets, theme, light, catFrames))
     }
 
     private inline fun Canvas.at(x: Int, y: Int, block: (Canvas) -> Unit) {

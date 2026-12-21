@@ -1,4 +1,4 @@
-/* Estilos del HUD. Colores y fuentes solo vía tokens.css (copiado de
+/* Estilos del escritorio. Colores y fuentes solo vía tokens.css (copiado de
    social-media/shared/styles). Todo tamaño es múltiplo de --u para que
    encaje con la rejilla de 6 px del render. */
 @font-face { font-family: "Press Start 2P"; src: url("assets/fonts/PressStart2P-Regular.ttf") format("truetype"); font-display: block; }
@@ -6,7 +6,7 @@
 @font-face { font-family: "Silkscreen"; font-weight: 700; src: url("assets/fonts/Silkscreen-Bold.ttf") format("truetype"); font-display: block; }
 @font-face { font-family: "VT323"; src: url("assets/fonts/VT323-Regular.ttf") format("truetype"); font-display: block; }
 
-:root { --u: 3px; } /* medio píxel de escena: bordes finos del HUD */
+:root { --u: 3px; } /* medio píxel de escena: bordes finos */
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -21,7 +21,7 @@ html, body {
   -webkit-user-select: none;
 }
 
-/* ── Cuartos ─────────────────────────────────────────────────────────────── */
+/* ── Escena y ventanas ─────────────────────────────────────────────────────────────── */
 .room {
   position: absolute;
   inset: 0;
@@ -30,16 +30,29 @@ html, body {
 }
 .room[hidden] { display: none; }
 
-/* Zona útil de un cuarto: entre el HUD de arriba y el de abajo. */
-.room-body {
+/* Ventana de un cuarto: ocupa la parte de arriba y deja ver al gato debajo.
+   En pantallas bajas manda que quepa el contenido. */
+.room-win {
   position: absolute;
+  z-index: 15;                /* sobre iconos y widgets, bajo los paneles modales */
   left: 24px;
   right: 24px;
-  top: 66px;
-  bottom: 54px;
+  top: 24px;
+  height: max(calc(52% - 24px), min(560px, calc(100% - 48px)));
+  display: flex;
+  flex-direction: column;
   color: var(--ink);
+  background: var(--ground);
 }
-body.desktop .room-body { bottom: 96px; }   /* deja sitio al panel de LXQt */
+.room-win[hidden] { display: none; }
+.room-win .modal-bar { flex: none; padding: 9px 18px; }
+.room-win .modal-foot { flex: none; padding: 9px 18px; }
+.room-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 12px 18px;
+}
 
 /* Panel genérico con borde escalonado 8-bit (a escala --u). */
 .px-panel {
@@ -203,55 +216,16 @@ body.desktop .room-body { bottom: 96px; }   /* deja sitio al panel de LXQt */
   100% { transform: none; }
 }
 
-/* ── HUD ────────────────────────────────────────────────────────────────── */
-.hud {
-  position: absolute;
-  left: 0;
-  right: 0;
-  display: flex;
-  align-items: center;
-  padding: 0 24px;
-  pointer-events: none;
-  font-family: var(--font-label);
-  font-weight: 700;
-  font-size: 15px;
-  letter-spacing: 0.18em;
-}
-.hud-top { top: 18px; justify-content: space-between; z-index: 10; }
-
-.hud-rooms { display: flex; gap: 6px; pointer-events: auto; }
-.hud-rooms button {
-  font: inherit;
-  letter-spacing: inherit;
-  font-size: 12px;
-  color: var(--muted);
-  background: transparent;
-  border: none;
-  padding: 6px 12px;
-  cursor: pointer;
-}
-.hud-rooms button:hover { color: var(--ink); background: var(--panel-2); }
-.hud-rooms button.on { color: var(--ground); background: var(--accent); }
-.hud-brand { color: var(--accent); }
-.hud-date { font-family: var(--font-term); font-weight: 400; font-size: 27px; letter-spacing: 0.06em; color: var(--ink); }
-
-.hud-bottom { z-index: 10; bottom: 18px; gap: 36px; color: var(--muted); font-size: 15px; }
-.hud-bottom b { color: var(--ink); font-weight: 700; }
-/* En ventanas pequeñas (p. ej. 960 px) el hueco fijo no deja sitio a 9–10 atajos. */
-@media (max-width: 1100px) { .hud-bottom { gap: 12px; } }
-/* En modo escritorio el panel de LXQt suele tapar el borde inferior. */
-body.desktop .hud-bottom { bottom: 60px; }
-
 /* ── Iconos de ~/Desktop (icons.js) ─────────────────────────────────────── */
 #desk-icons {
   position: absolute;
   left: 12px;
   right: 12px;
-  top: 66px;
-  bottom: 54px;
+  top: 12px;
+  bottom: 12px;
   pointer-events: none;      /* entre icono e icono se sigue tocando la escena */
 }
-body.desktop #desk-icons { bottom: 96px; }
+body.desktop #desk-icons { bottom: 54px; }   /* deja sitio al panel de LXQt */
 #desk-icons .icon {
   position: absolute;
   width: calc(var(--icon) + 40px);
@@ -336,3 +310,49 @@ body.desktop #desk-icons { bottom: 96px; }
 .widget .meter i { flex: 1; background: var(--line); }
 .widget .meter i.on { background: var(--accent); }
 .widget .meter.bad i.on { background: var(--sem-bad); }
+
+/* Los que abren una ventana se marcan como los objetos de la escena. */
+.widget.opens { cursor: pointer; }
+.widget.opens:hover {
+  box-shadow:
+    0 calc(var(--u) * -1) 0 0 var(--accent),
+    0 var(--u) 0 0 var(--accent),
+    calc(var(--u) * -1) 0 0 0 var(--accent),
+    var(--u) 0 0 0 var(--accent);
+}
+.widget .text { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.widget.calendar { display: flex; align-items: center; gap: 12px; }
+.widget .page { flex: none; width: 72px; height: 72px; display: flex; flex-direction: column; text-align: center; background: var(--cat-cream); color: var(--cat-charcoal); }
+.widget .page span { background: var(--cat-rust); color: var(--cat-cream); }
+.widget .page b { flex: 1; font-weight: 400; font-size: 60px; line-height: 54px; }
+.widget .when { color: var(--accent); }
+.widget.board { display: flex; flex-direction: column; justify-content: space-between; }
+.widget .counts { display: flex; gap: 6px; }
+.widget .counts .name { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); }
+.widget .counts b { min-width: 24px; padding: 0 3px; font-weight: 400; text-align: center; color: var(--cat-brown); background: var(--cat-sand); }
+.widget .counts .doing { background: var(--cat-orange); }
+.widget .counts .done { background: var(--cat-sage); }
+.widget .note { height: 48px; padding: 4px 9px; color: var(--cat-brown); background: var(--cat-cream); border-top: var(--u) solid var(--cat-orange); }
+.widget.rack { display: flex; flex-direction: column; justify-content: space-between; }
+.widget .row b.warn { color: var(--accent); }
+.widget .leds { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; background: var(--screen); }
+.widget .leds i { width: 9px; height: 9px; background: var(--sem-ok); }
+.widget .leds .bad { background: var(--sem-bad); }
+.widget .leds .warn { background: var(--cat-orange); }
+.widget .leds .wait { background: var(--cat-charcoal); }
+.widget.rack .text { -webkit-line-clamp: 1; }
+
+/* ── Menú de clic derecho (menu.js) ─────────────────────────────────────── */
+.desk-menu { position: absolute; z-index: 30; width: 318px; padding: 6px 0; font-family: var(--font-term); font-size: 21px; line-height: 24px; color: var(--ink); }
+.desk-menu[hidden] { display: none; }
+.desk-menu button { display: block; width: 100%; padding: 4px 15px; font: inherit; color: inherit; text-align: left; background: transparent; border: none; outline: none; cursor: pointer; }
+.desk-menu button:hover, .desk-menu button:focus { color: var(--ground); background: var(--accent); }
+.desk-menu hr { margin: 6px 0; border: none; border-top: var(--u) solid var(--line); }
+.desk-menu h3 { padding: 3px 15px; font-family: var(--font-label); font-size: 12px; letter-spacing: 0.18em; color: var(--accent); }
+.desk-menu p { padding: 6px 15px; }
+.desk-menu .bad { color: var(--sem-bad); }
+.desk-menu .cats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 3px 12px 6px; }
+.desk-menu .cats button { display: flex; flex-direction: column; align-items: center; padding: 6px 0 3px; font-size: 18px; line-height: 18px; }
+.desk-menu .cats canvas { width: 48px; height: 40px; margin-bottom: 3px; image-rendering: pixelated; image-rendering: crisp-edges; }
+.desk-menu .cats span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.desk-menu .cats .on { box-shadow: inset 0 calc(var(--u) * -1) 0 var(--accent); }

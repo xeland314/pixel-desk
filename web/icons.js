@@ -1,13 +1,14 @@
 // Iconos de ~/Desktop sobre la escena (ver desktop.go). Doble clic o Enter
-// abre, arrastrar mueve. Los huecos se llenan por columnas desde los bordes
+// abre, arrastrar mueve, Supr o el clic derecho (menu.js) tira a la papelera. Los huecos se llenan por columnas desde los bordes
 // hacia dentro, para dejar libre la mesa. Los widgets (widgets.js) comparten
-// la rejilla: ocupan dos huecos y empiezan por la derecha.
-import { buildWidget } from './widgets.js';
+// la rejilla: ocupan dos huecos y empiezan por la derecha. Un clic en ellos abre
+// su ventana.
+import { buildWidget, opener, wanted } from './widgets.js';
 
 const POLL_MS = 3000;
 const EDGE = '#483025';
 
-/** `active()` dice si el cuarto 1 está a la vista; solo entonces se consulta. */
+/** `active()` dice si se puede consultar ahora (no con un panel abierto). */
 export function createDeskIcons({ parent, api, px, active, widgets: ctx }) {
   const root = document.createElement('div');
   root.id = 'desk-icons';
@@ -82,6 +83,20 @@ export function createDeskIcons({ parent, api, px, active, widgets: ctx }) {
     } catch (err) { console.error('icono', i.id, err); }
   }
 
+  async function trash(i) {
+    try {
+      const r = await api(`/api/desktop/trash?id=${encodeURIComponent(i.id)}`, { method: 'POST' });
+      if (!r.ok) throw new Error(await r.text());
+    } catch (err) { console.error('papelera', i.id, err); }
+  }
+
+  /** Olvida los sitios de los iconos (no los de los widgets) y los recoloca. */
+  function sort() {
+    for (const i of list) if (i.w === 1) i.slot = null;
+    place();
+    save();
+  }
+
   function save() {
     for (const i of list) if (i.x >= 0) i.slot = [i.x, i.y];
     const slots = Object.fromEntries(list.filter((i) => i.slot).map((i) => [i.id, i.slot]));
@@ -108,7 +123,7 @@ export function createDeskIcons({ parent, api, px, active, widgets: ctx }) {
       el.removeEventListener('pointerup', end);
       el.removeEventListener('pointercancel', end);
       el.classList.remove('drag');
-      if (!moved) return;
+      if (!moved) { if (e.type === 'pointerup') i.tap?.(); return; }
       if (e.type === 'pointerup') {
         const clamp = (v, max) => Math.min(max, Math.max(0, Math.round(v)));
         const pitch = cols > 1 ? left(1) : cw;
@@ -132,10 +147,10 @@ export function createDeskIcons({ parent, api, px, active, widgets: ctx }) {
   function build(data) {
     const focus = list.find((i) => i.el === document.activeElement);
     root.replaceChildren();
-    const pinned = data.widgets.map((d) => {
+    const pinned = data.widgets.filter((d) => wanted(d.id, ctx)).map((d) => {
       const kept = widgets.get(d.id) || buildWidget(d.id, ctx);
       widgets.set(d.id, kept);
-      const i = { id: d.id, slot: d.slot, x: -1, y: -1, w: 2, el: kept };
+      const i = { id: d.id, slot: d.slot, x: -1, y: -1, w: 2, el: kept, tap: opener(d.id, ctx) };
       kept.onpointerdown = (ev) => drag(i, ev);
       root.appendChild(kept);
       return i;
@@ -152,6 +167,7 @@ export function createDeskIcons({ parent, api, px, active, widgets: ctx }) {
       el.addEventListener('dblclick', () => open(i));
       el.addEventListener('keydown', (ev) => {
         if (ev.key === 'Escape') { el.blur(); return; }
+        if (ev.key === 'Delete') { ev.stopPropagation(); if (!ev.repeat) trash(i); return; }
         if (ev.key !== 'Enter' && ev.key !== ' ') return;
         ev.preventDefault();
         ev.stopPropagation();          // Enter abriría también el objeto de la escena
@@ -180,4 +196,5 @@ export function createDeskIcons({ parent, api, px, active, widgets: ctx }) {
   addEventListener('resize', place);
   poll();
   setInterval(poll, POLL_MS);
+  return { open, trash, sort, at: (target) => list.find((i) => i.w === 1 && i.el.contains(target)) };
 }

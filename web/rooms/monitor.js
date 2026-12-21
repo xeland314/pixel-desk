@@ -410,7 +410,7 @@ export default {
 
     function build(cfgAll) {
       wall.style.gridTemplateColumns = `repeat(${cfgAll.columns}, minmax(0, 1fr))`;
-      wall.style.gridTemplateRows = `repeat(${cfgAll.rows}, minmax(0, 1fr))`;
+      wall.style.gridTemplateRows = `repeat(${cfgAll.rows}, minmax(200px, 1fr))`;
       wall.style.gridAutoFlow = 'row dense';
       for (const cfg of cfgAll.panels) {
         const box = el('div', 'mon-panel');
@@ -535,6 +535,7 @@ export default {
       panels[selected].box.classList.remove('sel');
       selected = i;
       panels[selected].box.classList.add('sel');
+      panels[selected].box.scrollIntoView({ block: 'nearest' });
     }
     function move(dx, dy) {
       const cur = panels[selected].box.getBoundingClientRect();

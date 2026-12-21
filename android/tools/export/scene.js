@@ -242,7 +242,8 @@ export async function main() {
     return b;
   };
   /** Render con alfa exacto: la diferencia entre fondo negro y blanco. */
-  function bake() {
+  const bake = () => dither(bakeRaw());
+  function bakeRaw() {
     const k = raw(0x000000), w = raw(0xffffff);
     const img = new ImageData(W, H);
     for (let y = 0; y < H; y++) {
@@ -254,7 +255,7 @@ export async function main() {
         img.data[d + 3] = a;
       }
     }
-    return dither(img);
+    return img;
   }
   function show(...groups) {
     for (const g of [room, wall, desk]) g.visible = groups.includes(g);
@@ -324,7 +325,7 @@ export async function main() {
     });
   }
   /** Graba cuadros sin repetir los iguales. */
-  function reel() {
+  function reel(roles) {
     const frames = [], seen = new Map();
     const shoot = () => {
       const imgs = {};
@@ -333,6 +334,7 @@ export async function main() {
       if (!seen.has(key)) {
         seen.set(key, frames.length);
         const r = bounds(imgs.day);
+        if (roles) imgs.roles = roles();
         frames.push({ r, imgs: Object.fromEntries(Object.entries(imgs).map(([n, i]) => [n, crop(i, r)])) });
       }
       return seen.get(key);
@@ -354,7 +356,13 @@ export async function main() {
       // Cada cuadro: x, y en el atlas, ancho, alto, y posición en la escena.
       return frames.map((f) => [f.ax, f.ay, f.r.w, f.r.h, f.r.x - OX, f.r.y - OY]);
     };
-    return { frames, shoot, save: save_ };
+    /** Mismo atlas, con la zona del gato en vez del color: 1 cuerpo … 6 nariz (ver ROLES). */
+    const saveRoles = async (file) => {
+      const h = Math.max(...frames.map((f) => f.ay + f.r.h)), sheet = new ImageData(512, h);
+      for (const f of frames) blit(sheet, f.imgs.roles, f.ax, f.ay);
+      await save(file, sheet);
+    };
+    return { frames, shoot, save: save_, saveRoles };
   }
 
   // Tocadiscos: el brazo de reposo a puesto y una vuelta de disco.
@@ -370,11 +378,34 @@ export async function main() {
 
   // El gato: cada rutina de cat.js.
   maskAll();
-  const { frames, shoot, save: saveCat } = reel();
+  // Las zonas que se pueden recolorear, en el orden de la paleta de un gato
+  // (cats.json). La nariz, del color de las rayas, se reconoce por su nombre.
+  const ROLES = [C.orange, C.rust, C.cream, C.sand, C.brown];
+  const roleOf = new Map(ROLES.map((c, i) => [new THREE.Color(c).getHex(), i]));
+  let catRoot = null;
+  const { frames, shoot, save: saveCat, saveRoles } = reel(() => {
+    const back = [];
+    catRoot.traverse((o) => {
+      if (!o.isMesh || !o.material.isMeshLambertMaterial) return;
+      const role = o.name === 'nose' ? ROLES.length : roleOf.get(o.material.color.getHex());
+      if (role === undefined) throw new Error(`color sin zona: ${o.material.color.getHexString()}`);
+      back.push([o, o.material]);
+      o.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(`rgb(${(role + 1) * 40},0,0)`) });
+    });
+    const img = bakeRaw();
+    for (const [o, m] of back) o.material = m;
+    for (let i = 0; i < img.data.length; i += 4) {
+      const v = img.data[i + 3] ? Math.round(img.data[i] / 40) : 0;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+      img.data[i + 3] = 255;
+    }
+    return img;
+  });
   function cat(mode) {
     history.replaceState(null, '', `?theme=${theme}&cat=${mode}`);
     const g = group(desk, ...CAT_AT);
     const tick = buildCat(g, C);
+    catRoot = g;
     const zs = g.children.filter((o) => o.isMesh);    // las «Z» las dibuja la app
     if (zs.length !== 2) throw new Error('cat.js cambió: se esperaban dos «Z»');
     for (const z of zs) z.layers.disableAll();
@@ -441,6 +472,7 @@ export async function main() {
   if (anim.bellyLoop.some((f, i) => f !== belly[16 + LOOP + i])) throw new Error('el bucle de la panza no es periódico');
 
   out.frames = await saveCat('cat');
+  if (theme === 'dark') await saveRoles('assets/cat-roles.png');
   // La alfombra y, encima, el gato sentado.
   const o = out.objects.cat, f = frames[anim.sit[0]].r;
   const top = Math.min(o.y, f.y - OY);
