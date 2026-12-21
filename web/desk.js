@@ -11,6 +11,7 @@ import monitor from './rooms/monitor.js';
 import calendar from './rooms/calendar.js';
 import rack from './rooms/rack.js';
 import { createPanels } from './panels.js';
+import { createDeskIcons } from './icons.js';
 import { WEATHER_CATS, POLL_MS, isAnimated, drawClouds, drawWeather, nextFlash, createGodRays } from './scene/weather.js';
 import { buildCat } from './cat.js';
 import { createLighting, LAYER_FX } from './scene/lighting.js';
@@ -788,6 +789,13 @@ const panels = createPanels({
     theme: THEME,
     api: (path, init = {}) => fetch(path, { ...init, headers: { ...(init.headers || {}), 'X-Desk-Token': TOKEN } }),
   },
+});
+
+createDeskIcons({
+  parent: document.getElementById('room-desk'),
+  px: PX,
+  active: () => rooms.deskVisible() && !panels.isOpen(),
+  api: (path, init = {}) => fetch(path, { ...init, headers: { ...(init.headers || {}), 'X-Desk-Token': TOKEN } }),
 });
 
 // ── HUD ─────────────────────────────────────────────────────────────────────
