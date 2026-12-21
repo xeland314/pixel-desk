@@ -11,7 +11,8 @@ Método, por icono:
 Salen dos tamaños: rejilla 16 con contorno (96 px, para 29 px o más) y
 rejilla 12 sin contorno (24 px, para paneles y listas).
 
-    icons.py            apps instaladas + tipos de archivo + dispositivos
+    icons.py            apps instaladas (también las que no están en Papirus)
+                        + tipos de archivo + dispositivos
     icons.py --all      todas las apps de Papirus (~3700, tarda unos minutos)
 
 Escribe en theme/auto-icons/; `theme.py install` lo incorpora al tema.
@@ -39,6 +40,8 @@ VARIANTS = {"96x96": (16, 6, 8, True), "24x24": (12, 2, 6, False)}   # rejilla, 
 PLACES = ["user-trash", "user-trash-full", "network-server", "user-bookmarks", "start-here"]
 DESKTOP_DIRS = ["/usr/share/applications", "~/.local/share/applications",
                 "/var/lib/flatpak/exports/share/applications", "~/.local/share/flatpak/exports/share/applications"]
+ICON_DIRS = ["/usr/share/icons", "/usr/local/share/icons", "/var/lib/flatpak/exports/share/icons",
+             "~/.local/share/flatpak/exports/share/icons", "~/.local/share/icons", "/usr/share/pixmaps"]
 
 
 def outline_color():
@@ -119,8 +122,23 @@ def installed_app_icons():
     return names
 
 
+def own_icons(names):
+    """{nombre: archivo} de los iconos que trae cada app, los más grandes."""
+    best = {}
+    for base in ICON_DIRS:
+        base = Path(os.path.expanduser(base))
+        for f in [*base.glob("hicolor/*/apps/*"), *base.glob("*.*")]:
+            if f.suffix not in (".svg", ".png", ".xpm") or f.stem not in names:
+                continue
+            m = re.match(r"(\d+)x", f.parent.parent.name)
+            size = 1024 if f.suffix == ".svg" else int(m.group(1)) if m else 1
+            if size > best.get(f.stem, (0,))[0] and f.exists():
+                best[f.stem] = (size, f)
+    return {n: f for n, (_, f) in best.items()}
+
+
 def wanted(all_apps):
-    """Devuelve [(contexto, nombre)] de todo lo que hay que tener."""
+    """Devuelve [(contexto, nombre, archivo)] de todo lo que hay que tener."""
     jobs = []
     apps = SRC / "apps"
     if all_apps:
@@ -130,7 +148,10 @@ def wanted(all_apps):
     for ctx in ("mimetypes", "devices"):
         jobs += [(ctx, p.stem) for p in (SRC / ctx).glob("*.svg")]
     jobs += [("places", n) for n in PLACES if (SRC / "places" / f"{n}.svg").exists()]
-    return sorted(set(jobs))
+    jobs = sorted(set(jobs))
+    have = {n for ctx, n in jobs if ctx == "apps"}
+    own = own_icons(installed_app_icons() - have)
+    return [(ctx, n, SRC / ctx / f"{n}.svg") for ctx, n in jobs] + [("apps", n, f) for n, f in sorted(own.items())]
 
 
 def main():
@@ -141,11 +162,10 @@ def main():
         shutil.rmtree(OUT)
     jobs = wanted(all_apps)
     done, links, failed = {}, 0, 0
-    for i, (ctx, name) in enumerate(jobs, 1):
-        svg = SRC / ctx / f"{name}.svg"
+    for i, (ctx, name, svg) in enumerate(jobs, 1):
         real = svg.resolve()
         # Un alias dentro del mismo contexto se enlaza en vez de duplicarse.
-        target = real.stem if real.parent == svg.parent.resolve() else name
+        target = real.stem if svg.is_relative_to(SRC) and real.parent == svg.parent.resolve() else name
         if (ctx, target) not in done:
             src = render(real, 16 * CELL)
             small = render(real, 12 * CELL)

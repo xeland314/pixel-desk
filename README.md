@@ -221,9 +221,11 @@ opción por defecto es compilar ese código. Opciones (tras `bash -s --` si usas
 |---|---|
 | `--deb` / `--source` | elige sin preguntar: paquete `.deb` o compilar |
 | `--mini` | la [versión mínima en C](#-versión-mínima-en-c), para equipos antiguos; se combina con las demás |
-| `--deps` | al compilar, instala antes las dependencias (apt, dnf, pacman o zypper; pide sudo) |
+| `--deps` | al compilar y con el tema, instala antes las dependencias (apt, dnf, pacman o zypper; pide sudo) |
 | `--autostart` | lo arranca como fondo de escritorio al iniciar sesión (no pisa un autoarranque tuyo) |
-| `--uninstall` | quita lo instalado, paquete o compilado (con `--mini`, solo la mínima); deja tu configuración y tus datos |
+| `--theme` | además, el [tema del escritorio](#-tema-del-escritorio) para LXQt; `--theme=dark` o `--theme=light` para elegir (si no, según tu LXQt) |
+| `--theme-only` | solo el tema, sin instalar pixel-desk (también `=dark` o `=light`) |
+| `--uninstall` | quita lo instalado, paquete o compilado, y el tema, que vuelve al que tenías (con `--mini`, solo la mínima; con `--theme-only`, solo el tema); deja tu configuración y tus datos |
 | `--ref REF` | al compilar, otra rama o etiqueta; con `--deb`, otra Release (`v0.1.0`) |
 
 El paquete deja `/usr/bin/pixel-desk` y el resto en `/usr/share/pixel-desk`.
@@ -328,8 +330,18 @@ OnlyShowIn=LXQt;
 
 ## 🎨 Tema del escritorio
 
-[`theme/theme.py`](theme/theme.py) genera e instala todo el conjunto, siempre
-con copia de seguridad de lo que había:
+Para LXQt con xfwm4. Una línea, en una terminal de tu sesión:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/xeland314/pixel-desk/main/install.sh | bash -s -- --theme-only
+```
+
+Queda en `~/.local/share/pixel-desk-theme`; `--uninstall --theme-only` devuelve
+el que tenías. Si falta algo (PyQt6, Pillow, Papirus…), dice cómo instalarlo o
+lo hace con `--deps`.
+
+Desde un clon, [`theme/theme.py`](theme/theme.py) genera e instala todo el
+conjunto, siempre con copia de seguridad de lo que había:
 
 ```bash
 python3 theme/icons.py                 # convierte los iconos (ver abajo)
@@ -351,7 +363,7 @@ marcos de las ventanas pasan a claro u oscuro en vivo. pixel-desk recuerda la
 | **LXQt** `pixel-desk` | panel negro con línea de acento, nada redondeado, paleta Qt a juego, fuente Silkscreen |
 | **Menú** | el colibrí de LXQt que trae Debian, redibujado en 12×12 |
 | **rofi** | marco de 3 px, selección en bloque, fuente VT323, iconos pixel-art |
-| **Iconos** `PixelDesk` | carpetas dibujadas a mano + el resto convertido |
+| **Iconos** `PixelDesk` | carpetas dibujadas a mano + el resto convertido; en LXQt, en las apps GTK y junto al gato |
 
 <table>
 <tr>
@@ -378,7 +390,8 @@ un algoritmo determinista:
 3. reduce la paleta del icono por corte de mediana;
 4. añade un contorno de una celda con el marrón del gato.
 
-Convierte las apps instaladas, los tipos de archivo y los dispositivos
+Convierte las apps instaladas (si no están en Papirus, el icono que traen), los
+tipos de archivo y los dispositivos
 (~550 iconos en 7 s); `--all` convierte las ~3700 apps de Papirus.
 
 <img src="docs/img/iconos-antes-despues.png" alt="Arriba, iconos originales de Papirus; abajo, los mismos convertidos a pixel-art" width="100%">

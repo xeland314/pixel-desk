@@ -50,6 +50,11 @@ ROFI_THEME = ROFI_DIR / "themes" / f"{LXQT_NAME}.rasi"
 ROFI_CONF = ROFI_DIR / "config.rasi"
 LXQT_CONF = CONFIG / "lxqt/lxqt.conf"
 PANEL_CONF = CONFIG / "lxqt/panel.conf"
+GTK3_CONF = CONFIG / "gtk-3.0/settings.ini"
+GTK2_CONF = HOME / ".gtkrc-2.0"
+# Lo que guarda apply y devuelve revert: nombre de la copia → archivo.
+SAVED = {"lxqt.conf": LXQT_CONF, "panel.conf": PANEL_CONF, "config.rasi": ROFI_CONF,
+         "gtk3-settings.ini": GTK3_CONF, "gtkrc-2.0": GTK2_CONF}
 
 
 def tokens():
@@ -777,6 +782,25 @@ def xfconf(*args):
     return subprocess.run(["xfconf-query", "-c", "xfwm4", *args], capture_output=True, text=True)
 
 
+def gsettings(action, *value):
+    cmd = ["gsettings", action, "org.gnome.desktop.interface", "icon-theme", *value]
+    if not shutil.which("gsettings"):
+        return subprocess.CompletedProcess(cmd, 1, "", "")
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def gtk_icons():
+    """Los iconos de las apps GTK, y los que dibuja pixel-desk junto al gato."""
+    text = GTK3_CONF.read_text() if GTK3_CONF.exists() else ""
+    GTK3_CONF.parent.mkdir(parents=True, exist_ok=True)
+    GTK3_CONF.write_text(set_ini(text, "Settings", {"gtk-icon-theme-name": ICON_NAME}))
+    line = f'gtk-icon-theme-name = "{ICON_NAME}"'
+    text = GTK2_CONF.read_text() if GTK2_CONF.exists() else ""
+    text, n = re.subn(r"^gtk-icon-theme-name\s*=.*$", line, text, flags=re.M)
+    GTK2_CONF.write_text(text if n else text + line + "\n")
+    gsettings("set", ICON_NAME)
+
+
 # Sombras blandas del compositor: con el tema aplicado se apagan para que las
 # ventanas flotantes se vean como diálogos pixel-art, sin halo.
 SHADOW_PROPS = ("show_frame_shadow", "show_popup_shadow", "show_dock_shadow")
@@ -824,9 +848,15 @@ def apply():
     install()
     BACKUP.mkdir(exist_ok=True)
     # Solo se guarda lo que aún no tiene copia: así se conserva el estado original.
-    for conf in (LXQT_CONF, PANEL_CONF, ROFI_CONF):
-        if conf.exists() and not (BACKUP / conf.name).exists():
-            shutil.copy2(conf, BACKUP / conf.name)
+    for name, conf in SAVED.items():
+        if (BACKUP / name).exists() or (BACKUP / f"{name}.no-existia").exists():
+            continue
+        if conf.exists():
+            shutil.copy2(conf, BACKUP / name)
+        else:
+            (BACKUP / f"{name}.no-existia").touch()   # revert lo borra
+    if not (BACKUP / "gtk-icon-theme").exists():
+        (BACKUP / "gtk-icon-theme").write_text(gsettings("get").stdout.strip().strip("'") + "\n")
     if not (BACKUP / "xfwm4-theme").exists():
         (BACKUP / "xfwm4-theme").write_text(xfconf("-p", "/general/theme").stdout.strip() + "\n")
     # Una línea por propiedad; vacío = no existía (revert la borra con -r).
@@ -850,14 +880,18 @@ def switch():
     LXQT_CONF.write_text(text)
     # Debian fija en la config global el icono del menú y un tema de iconos
     # propio para el panel (Papirus-Dark); ambos se sustituyen aquí.
-    panel = set_ini(PANEL_CONF.read_text(), "mainmenu",
+    panel = set_ini(PANEL_CONF.read_text() if PANEL_CONF.exists() else "", "mainmenu",
                     {"icon": str(LXQT_DEST / "mainmenu.png"), "ownIcon": "true"})
     PANEL_CONF.write_text(set_ini(panel, "General", {"iconTheme": ICON_NAME}))
     # rofi: se cambia solo la línea del tema; el resto de config.rasi se conserva.
     rofi = ROFI_CONF.read_text() if ROFI_CONF.exists() else ""
     line = f'@import "{ROFI_THEME}"'
     rofi, n = re.subn(r'^@(import|theme)\s+"[^"]*"\s*$', line, rofi, flags=re.M)
+    ROFI_CONF.parent.mkdir(parents=True, exist_ok=True)
     ROFI_CONF.write_text(rofi if n else rofi.rstrip() + "\n\n" + line + "\n")
+    # Solo si apply guardó antes lo de GTK (las copias antiguas no lo tienen).
+    if (BACKUP / "gtk-icon-theme").exists():
+        gtk_icons()
     r = xfconf("-p", "/general/theme", "-n", "-t", "string", "-s", XFWM_NAME)
     if r.returncode:
         sys.exit(f"xfconf-query falló: {r.stderr.strip()}")
@@ -872,9 +906,14 @@ def switch():
 def revert():
     if not (BACKUP / "lxqt.conf").exists():
         sys.exit("no hay copia de seguridad: no se aplicó el tema desde aquí")
-    for conf in (LXQT_CONF, PANEL_CONF, ROFI_CONF):
-        if (BACKUP / conf.name).exists():
-            shutil.copy2(BACKUP / conf.name, conf)
+    for name, conf in SAVED.items():
+        if (BACKUP / name).exists():
+            shutil.copy2(BACKUP / name, conf)
+        elif (BACKUP / f"{name}.no-existia").exists():
+            conf.unlink(missing_ok=True)
+    gtk = BACKUP / "gtk-icon-theme"
+    if gtk.exists() and gtk.read_text().strip():
+        gsettings("set", gtk.read_text().strip())
     old = (BACKUP / "xfwm4-theme").read_text().strip() or "Default"
     xfconf("-p", "/general/theme", "-s", old)
     if (BACKUP / "xfwm4-shadows").exists():
@@ -885,7 +924,7 @@ def revert():
             else:
                 xfconf("-p", f"/general/{prop}", "-r")   # no existía: se borra
     shutil.rmtree(BACKUP)
-    print(f"restaurado: xfwm4={old}, sombras de ventanas, lxqt.conf, panel.conf y rofi originales")
+    print(f"restaurado: xfwm4={old}, sombras de ventanas, lxqt.conf, panel.conf, iconos de GTK y rofi originales")
 
 
 if __name__ == "__main__":

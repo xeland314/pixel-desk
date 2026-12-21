@@ -32,9 +32,9 @@ func savedTheme() string {
 	return t
 }
 
-// themeScript localiza theme/theme.py junto al ejecutable (o en el
-// directorio actual) y solo lo devuelve si el tema del sistema está aplicado
-// (existe la copia de seguridad que deja `theme.py apply`).
+// themeScript localiza theme/theme.py junto al ejecutable, en el directorio
+// actual o donde lo deja `install.sh --theme`, y solo lo devuelve si el tema
+// del sistema está aplicado (existe la copia que deja `theme.py apply`).
 func themeScript() string {
 	var dirs []string
 	if exe, err := os.Executable(); err == nil {
@@ -43,6 +43,7 @@ func themeScript() string {
 	if wd, err := os.Getwd(); err == nil {
 		dirs = append(dirs, wd)
 	}
+	dirs = append(dirs, dataDir()+"-theme") // donde lo deja install.sh --theme
 	for _, d := range dirs {
 		script := filepath.Join(d, "theme", "theme.py")
 		if _, err := os.Stat(filepath.Join(d, "theme", "backup", "lxqt.conf")); err == nil {
