@@ -106,6 +106,7 @@ class LauncherActivity : Activity(), HomeView.Actions, SheetView.Actions, Folder
     override fun onResume() {
         super.onResume()
         resumed = true
+        room.recat()
         showObjects()
         panned(home.room * style.layout.w * style.u)
         hangInbox()

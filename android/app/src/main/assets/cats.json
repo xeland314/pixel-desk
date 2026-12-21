@@ -1,0 +1,10 @@
+[
+  {"id": "michi", "name": "Michi", "palette": ["#f1a449", "#c66624", "#f9e6c6", "#edc699", "#483025", "#c66624"]},
+  {"id": "gris", "name": "Mishi", "palette": ["#9aa0a8", "#5f6570", "#e8eaee", "#c8ccd4", "#2f7a3a", "#d99aa5"]},
+  {"id": "esmoquin", "name": "Domino", "palette": ["#3a3d45", "#24262c", "#ffffff", "#c99aa4", "#e0b52e", "#d98a98"]},
+  {"id": "siames", "name": "Siam", "palette": ["#e3d3b3", "#8a6246", "#f3ecdd", "#6b4a35", "#2f7fd1", "#4a3226"]},
+  {"id": "tricolor", "name": "Pinta", "palette": ["#f4efe6", "#c66624", "#ffffff", "#3f3a3a", "#5b7a2a", "#e39aa5"]},
+  {"id": "negro", "name": "Carbon", "palette": ["#34343b", "#1f1f24", "#4e4e58", "#7a6470", "#ffd43b", "#15151a"]},
+  {"id": "cafe", "name": "Canelo", "palette": ["#8a5a3b", "#5b3a26", "#d9b896", "#b5825f", "#2b1a12", "#3a2318"]},
+  {"id": "rosa", "name": "Pelusa", "palette": ["#f2a9c4", "#d4789e", "#fde8f1", "#f7c4d8", "#5f3dc4", "#c4557f"]}
+]

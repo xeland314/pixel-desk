@@ -83,7 +83,8 @@ Android 8.1 o posterior.
 ```
 
 Al abrir la app hay botones para poner el fondo, usarla como inicio, ver la
-agenda en la pared, y encender o apagar el modo escritorio y los widgets. Otro
+agenda en la pared, cambiar de gato (uno de serie o el `.json` del
+[creador](https://xeland314.github.io/pixel-desk/)), y encender o apagar el modo escritorio y los widgets. Otro
 elige qué se ve en el inicio cuando no hay fondo animado: la habitación o el
 fondo del sistema. Para
 volver a tu inicio anterior: Ajustes → Apps → Apps predeterminadas.
@@ -96,6 +97,7 @@ volver a tu inicio anterior: Ajustes → Apps → Apps predeterminadas.
 | `RoomView.kt` | la habitación dentro del inicio, donde no hay fondos animados, y su interruptor |
 | `Scene.kt` | compone los sprites; lo quieto se guarda y solo se rehace si cambia la luz |
 | `Cat.kt` | rutinas del gato |
+| `CatLook.kt`, `CatPicker.kt` | los colores y retoques del gato, y el diálogo para elegirlo |
 | `Deck.kt`, `Music.kt` | el tocadiscos, y saber si suena música y manejarla |
 | `Player.kt` | arrancar x314 music donde se quedó |
 | `Agenda.kt` | próximos eventos y la hoja del calendario |
@@ -116,6 +118,9 @@ volver a tu inicio anterior: Ajustes → Apps → Apps predeterminadas.
 | `Style.kt`, `Buttons.kt` | medidas, letras, colores y botones |
 
 ### Sprites
+
+`cat-roles.png` dice a qué zona pertenece cada píxel del gato; `cats.json`, los
+gatos de serie. Los usan también la versión web y la mínima.
 
 No se editan a mano: salen de la escena 3D de pixel-desk (`cat.js`,
 `lighting.js`, `tokens.css`), recompuesta en vertical en `tools/export/scene.js`.

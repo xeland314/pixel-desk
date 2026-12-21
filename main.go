@@ -104,6 +104,14 @@ static void pd_screen_changed(void) {
   pd_fit_id = g_timeout_add(300, pd_fit_idle, NULL);
 }
 
+// Los gestores solo dan el teclado al escritorio con el botón izquierdo; el menú
+// de clic derecho también lo necesita (Escape, flechas).
+static gboolean pd_menu_focus(GtkWidget *w, GdkEventButton *e, gpointer d) {
+  (void)d;
+  if (e->button == 3) gdk_window_focus(gtk_widget_get_window(gtk_widget_get_toplevel(w)), e->time);
+  return FALSE;
+}
+
 static void pd_run(const char *url, int desktop, int accel, int w, int h, const char *shot, int shot_ms) {
   gtk_init(NULL, NULL);
 
@@ -131,6 +139,7 @@ static void pd_run(const char *url, int desktop, int accel, int w, int h, const 
     gtk_window_stick(GTK_WINDOW(win));
 
     pd_win = win;
+    g_signal_connect(pd_view, "button-press-event", G_CALLBACK(pd_menu_focus), NULL);
     GdkDisplay *d = gdk_display_get_default();
     GdkMonitor *m = gdk_display_get_primary_monitor(d);
     if (!m) m = gdk_display_get_monitor(d, 0);

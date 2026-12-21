@@ -16,7 +16,16 @@ spec = {t: json.loads((src / t / "scene.json").read_text()) for t in ("dark", "l
 a, b = ({k: v for k, v in spec[t].items() if k != "colors"} for t in ("dark", "light"))
 assert a == b, "los dos temas deben compartir cuadros y posiciones"
 
-res = [f"{t}/{l}/{s}.png" for t in spec for l in LIGHTS for s in SHEETS]
+# Los gatos de serie y dónde está cada cuadro en el atlas (look.c).
+cats = json.loads((src / "cats.json").read_text())
+c = ["/* Generado por bake.py: no editar. */", "#include <stdint.h>", "static const struct { const char *name, *json; } CATS[] = {"]
+for cat in cats:
+    text = json.dumps({"v": 2, **cat}, ensure_ascii=False)
+    c.append("  {%s, %s}," % (json.dumps(cat["name"], ensure_ascii=False), json.dumps(text, ensure_ascii=False)))
+c += ["};", "static const short CAT_AT[][4] = {%s};" % ", ".join("{%d, %d, %d, %d}" % tuple(f[:4]) for f in a["frames"])]
+(HERE / "cats.h").write_text("\n".join(c) + "\n")
+
+res = ["cat-roles.png"] + [f"{t}/{l}/{s}.png" for t in spec for l in LIGHTS for s in SHEETS]
 
 out = ["/* Generado por bake.py: no editar. */", "#include <stdint.h>"]
 for name in ("wall", "desk", "sky", "page", "crt"):

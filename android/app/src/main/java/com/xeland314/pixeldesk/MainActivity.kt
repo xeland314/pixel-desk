@@ -7,6 +7,7 @@ import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -16,6 +17,9 @@ import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Toast
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
 
 /** El icono de la app: poner el fondo y elegirla como pantalla de inicio. */
 class MainActivity : Activity() {
@@ -43,6 +47,7 @@ class MainActivity : Activity() {
             showRoom()
         }
         box.addView(roomButton)
+        box.addView(button(R.string.change_cat) { CatPicker(this, style, ::pickCat, ::designCat).show() })
         homeButton = button(R.string.set_home) { setHome() }
         box.addView(homeButton)
         agendaButton = button(R.string.show_agenda) { requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), 2) }
@@ -99,6 +104,50 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun pickCat() {
+        // Muchos gestores no conocen el tipo de los .json: se admite cualquiera y se mira dentro.
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        try {
+            @Suppress("DEPRECATION")           // sin AndroidX
+            startActivityForResult(pick, PICK_CAT)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.nothing_to_open, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun designCat() {
+        if (!open(Intent(Intent.ACTION_VIEW, Uri.parse(CREATOR)))) Toast.makeText(this, R.string.nothing_to_open, Toast.LENGTH_LONG).show()
+    }
+
+    @Deprecated("sin AndroidX")
+    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(code, result, data)
+        val uri = data?.data
+        if (code != PICK_CAT || result != RESULT_OK || uri == null) return
+        val look = try {
+            contentResolver.openInputStream(uri)?.use { readCat(it) }?.let { CatLook.parse(it) }
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+        if (look != null) CatLook.choose(this, look)
+        Toast.makeText(this, if (look != null) R.string.cat_changed else R.string.not_a_cat, Toast.LENGTH_LONG).show()
+    }
+
+    /** El texto del archivo, o null si es demasiado grande para ser un gato. */
+    private fun readCat(from: InputStream): String? {
+        val out = ByteArrayOutputStream()
+        val part = ByteArray(1 shl 16)
+        while (true) {
+            val n = from.read(part)
+            if (n < 0) return out.toString("UTF-8")
+            out.write(part, 0, n)
+            if (out.size() > CatLook.MAX_FILE) return null
+        }
+    }
+
     private fun isHome(): Boolean {
         // Desde Android 11 no se ven los otros inicios: hay que preguntar por el rol.
         if (Build.VERSION.SDK_INT >= 29) return getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
@@ -123,5 +172,10 @@ class MainActivity : Activity() {
         true
     } catch (_: ActivityNotFoundException) {
         false
+    }
+
+    private companion object {
+        const val PICK_CAT = 3
+        const val CREATOR = "https://xeland314.github.io/pixel-desk/"
     }
 }

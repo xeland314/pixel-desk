@@ -162,7 +162,7 @@ export function buildCat(parent, C) {
   for (const z of [-3, 1]) fixed(head, 0.6, 3, 2, C.rust, 11.1, 9, z);
   for (const z of [-3, 1]) fixed(head, 0.6, 3, 2, C.rust, -11.1, 9, z);
   fixed(head, 10, 6, 1, C.cream, 0, 0, 7.1);          // hocico
-  fixed(head, 2, 2, 1, C.rust, 0, 4.4, 7.7);          // nariz
+  fixed(head, 2, 2, 1, C.nose || C.rust, 0, 4.4, 7.7).name = 'nose';
   const eyes = [-6, 6].map((x) => {
     const eye = new THREE.Group();
     eye.position.set(x, 8, 7.1);
@@ -184,7 +184,7 @@ export function buildCat(parent, C) {
   const zc = document.createElement('canvas');
   zc.width = zc.height = 5;
   const zg = zc.getContext('2d');
-  zg.fillStyle = C.cream;
+  zg.fillStyle = C.z || C.cream;
   for (const [x, y] of [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [3, 1], [2, 2], [1, 3], [0, 4], [1, 4], [2, 4], [3, 4], [4, 4]]) zg.fillRect(x, y, 1, 1);
   const zt = new THREE.CanvasTexture(zc);
   zt.magFilter = zt.minFilter = THREE.NearestFilter;

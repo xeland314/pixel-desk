@@ -341,3 +341,18 @@ body.desktop #desk-icons { bottom: 54px; }   /* deja sitio al panel de LXQt */
 .widget .leds .warn { background: var(--cat-orange); }
 .widget .leds .wait { background: var(--cat-charcoal); }
 .widget.rack .text { -webkit-line-clamp: 1; }
+
+/* ── Menú de clic derecho (menu.js) ─────────────────────────────────────── */
+.desk-menu { position: absolute; z-index: 30; width: 318px; padding: 6px 0; font-family: var(--font-term); font-size: 21px; line-height: 24px; color: var(--ink); }
+.desk-menu[hidden] { display: none; }
+.desk-menu button { display: block; width: 100%; padding: 4px 15px; font: inherit; color: inherit; text-align: left; background: transparent; border: none; outline: none; cursor: pointer; }
+.desk-menu button:hover, .desk-menu button:focus { color: var(--ground); background: var(--accent); }
+.desk-menu hr { margin: 6px 0; border: none; border-top: var(--u) solid var(--line); }
+.desk-menu h3 { padding: 3px 15px; font-family: var(--font-label); font-size: 12px; letter-spacing: 0.18em; color: var(--accent); }
+.desk-menu p { padding: 6px 15px; }
+.desk-menu .bad { color: var(--sem-bad); }
+.desk-menu .cats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 3px 12px 6px; }
+.desk-menu .cats button { display: flex; flex-direction: column; align-items: center; padding: 6px 0 3px; font-size: 18px; line-height: 18px; }
+.desk-menu .cats canvas { width: 48px; height: 40px; margin-bottom: 3px; image-rendering: pixelated; image-rendering: crisp-edges; }
+.desk-menu .cats span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.desk-menu .cats .on { box-shadow: inset 0 calc(var(--u) * -1) 0 var(--accent); }

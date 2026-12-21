@@ -1,5 +1,5 @@
 // Iconos de ~/Desktop sobre la escena (ver desktop.go). Doble clic o Enter
-// abre, arrastrar mueve. Los huecos se llenan por columnas desde los bordes
+// abre, arrastrar mueve, Supr o el clic derecho (menu.js) tira a la papelera. Los huecos se llenan por columnas desde los bordes
 // hacia dentro, para dejar libre la mesa. Los widgets (widgets.js) comparten
 // la rejilla: ocupan dos huecos y empiezan por la derecha. Un clic en ellos abre
 // su ventana.
@@ -83,6 +83,20 @@ export function createDeskIcons({ parent, api, px, active, widgets: ctx }) {
     } catch (err) { console.error('icono', i.id, err); }
   }
 
+  async function trash(i) {
+    try {
+      const r = await api(`/api/desktop/trash?id=${encodeURIComponent(i.id)}`, { method: 'POST' });
+      if (!r.ok) throw new Error(await r.text());
+    } catch (err) { console.error('papelera', i.id, err); }
+  }
+
+  /** Olvida los sitios de los iconos (no los de los widgets) y los recoloca. */
+  function sort() {
+    for (const i of list) if (i.w === 1) i.slot = null;
+    place();
+    save();
+  }
+
   function save() {
     for (const i of list) if (i.x >= 0) i.slot = [i.x, i.y];
     const slots = Object.fromEntries(list.filter((i) => i.slot).map((i) => [i.id, i.slot]));
@@ -153,6 +167,7 @@ export function createDeskIcons({ parent, api, px, active, widgets: ctx }) {
       el.addEventListener('dblclick', () => open(i));
       el.addEventListener('keydown', (ev) => {
         if (ev.key === 'Escape') { el.blur(); return; }
+        if (ev.key === 'Delete') { ev.stopPropagation(); if (!ev.repeat) trash(i); return; }
         if (ev.key !== 'Enter' && ev.key !== ' ') return;
         ev.preventDefault();
         ev.stopPropagation();          // Enter abriría también el objeto de la escena
@@ -181,4 +196,5 @@ export function createDeskIcons({ parent, api, px, active, widgets: ctx }) {
   addEventListener('resize', place);
   poll();
   setInterval(poll, POLL_MS);
+  return { open, trash, sort, at: (target) => list.find((i) => i.w === 1 && i.el.contains(target)) };
 }

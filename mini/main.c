@@ -15,6 +15,8 @@
 
 #include "../icons.h"
 #include "../stack.h"
+#include "cats.h"
+#include "look.h"
 #include "scene.h"
 #include "widgets.h"
 
@@ -37,8 +39,7 @@ static cairo_status_t read_bytes(void *p, unsigned char *out, unsigned n) {
   return g_input_stream_read_all(p, out, n, NULL, NULL, NULL) ? CAIRO_STATUS_SUCCESS : CAIRO_STATUS_READ_ERROR;
 }
 
-static cairo_surface_t *sprite_png(int light, const char *name) {
-  char *path = g_strdup_printf("/pixeldesk/sprites/%s/%s/%s.png", theme ? "light" : "dark", LIGHT[light], name);
+static cairo_surface_t *resource_png(char *path) {
   GInputStream *in = g_resources_open_stream(path, 0, NULL);
   cairo_surface_t *s = cairo_image_surface_create_from_png_stream(read_bytes, in);
   g_object_unref(in);
@@ -46,9 +47,22 @@ static cairo_surface_t *sprite_png(int light, const char *name) {
   return s;
 }
 
+static cairo_surface_t *sprite_png(int light, const char *name) {
+  return resource_png(g_strdup_printf("/pixeldesk/sprites/%s/%s/%s.png", theme ? "light" : "dark", LIGHT[light], name));
+}
+
+/** El atlas del gato con los colores elegidos. */
+static cairo_surface_t *cat_png(int light) {
+  cairo_surface_t *s = sprite_png(light, "cat"), *day = sprite_png(0, "cat"), *roles = resource_png(g_strdup("/pixeldesk/sprites/cat-roles.png"));
+  look_paint(s, day, roles);
+  cairo_surface_destroy(day);
+  cairo_surface_destroy(roles);
+  return s;
+}
+
 static Sprites *sprites(int light) {
   Sprites *s = &loaded[theme][light];
-  if (!s->room) *s = (Sprites){sprite_png(light, "room"), sprite_png(light, "wall"), sprite_png(light, "desk"), sprite_png(light, "deck"), sprite_png(light, "cat")};
+  if (!s->room) *s = (Sprites){sprite_png(light, "room"), sprite_png(light, "wall"), sprite_png(light, "desk"), sprite_png(light, "deck"), cat_png(light)};
   return s;
 }
 
@@ -737,6 +751,13 @@ static gboolean on_leave(GtkWidget *w, GdkEventCrossing *e, gpointer d) {
 }
 
 static void menu_open(GtkMenuItem *m, gpointer d) { (void)m; (void)d; open_icon(selected); }
+static void trash_icon(int i) {
+  if (i < 0 || is_widget(icons->pdata[i])) return;
+  char *id = g_strdup(((DeskIcon *)icons->pdata[i])->id);      // la lista puede recargarse con el diálogo abierto
+  desk_icon_trash(id, GTK_WINDOW(win));
+  g_free(id);
+}
+static void menu_trash(GtkMenuItem *m, gpointer d) { (void)m; (void)d; trash_icon(selected); }
 static void menu_folder(GtkMenuItem *m, gpointer d) {
   (void)m; (void)d;
   char *uri = desk_dir() ? g_filename_to_uri(desk_dir(), NULL, NULL) : NULL;
@@ -866,20 +887,95 @@ static void add_toggle(GtkWidget *menu, const char *label, WidgetKind k) {
   gtk_menu_shell_append(GTK_MENU_SHELL(menu), it);
 }
 
+// ── Gato ────────────────────────────────────────────────────────────────────
+/** Tira los atlas ya pintados para que se rehagan con el gato nuevo. */
+static void new_cat(void) {
+  for (int t = 0; t < 2; t++) for (int l = 0; l < 3; l++) if (loaded[t][l].room) {
+    cairo_surface_destroy(loaded[t][l].cat);
+    int keep = theme;
+    theme = t;
+    loaded[t][l].cat = cat_png(l);
+    theme = keep;
+  }
+  last_frame = -1;
+}
+
+static void menu_cat(GtkMenuItem *m, gpointer d) {
+  if (!gtk_check_menu_item_get_active(GTK_CHECK_MENU_ITEM(m))) return;
+  char *f = data_file("cat.json");
+  if (look_preset(GPOINTER_TO_INT(d), f)) new_cat();
+  g_free(f);
+}
+
+static void menu_cat_file(GtkMenuItem *m, gpointer d) {
+  (void)m; (void)d;
+  GtkWidget *c = gtk_file_chooser_dialog_new("Elige tu gato", GTK_WINDOW(win), GTK_FILE_CHOOSER_ACTION_OPEN,
+    "Cancelar", GTK_RESPONSE_CANCEL, "Abrir", GTK_RESPONSE_ACCEPT, NULL);
+  GtkFileFilter *t = gtk_file_filter_new();
+  gtk_file_filter_set_name(t, "Gatos de Pixel Desk (.json, .html)");
+  gtk_file_filter_add_pattern(t, "*.json");
+  gtk_file_filter_add_pattern(t, "*.html");
+  gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(c), t);
+  const char *dir = g_get_user_special_dir(G_USER_DIRECTORY_DOWNLOAD);
+  if (dir) gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(c), dir);
+  char *from = gtk_dialog_run(GTK_DIALOG(c)) == GTK_RESPONSE_ACCEPT ? gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(c)) : NULL, *f = data_file("cat.json");
+  gtk_widget_destroy(c);
+  if (from && look_import(from, f)) new_cat();
+  else if (from) {
+    GtkWidget *e = gtk_message_dialog_new(GTK_WINDOW(win), GTK_DIALOG_MODAL, GTK_MESSAGE_ERROR, GTK_BUTTONS_CLOSE, "Ese archivo no trae un gato de Pixel Desk");
+    gtk_dialog_run(GTK_DIALOG(e));
+    gtk_widget_destroy(e);
+  }
+  g_free(from); g_free(f);
+}
+
+static void menu_cat_web(GtkMenuItem *m, gpointer d) {
+  (void)m; (void)d;
+  GError *err = NULL;
+  if (!gtk_show_uri_on_window(GTK_WINDOW(win), "https://xeland314.github.io/pixel-desk/", GDK_CURRENT_TIME, &err)) { g_printerr("%s\n", err->message); g_error_free(err); }
+}
+
 static void add_item(GtkWidget *menu, const char *label, GCallback cb) {
   GtkWidget *it = gtk_menu_item_new_with_label(label);
   g_signal_connect(it, "activate", cb, NULL);
   gtk_menu_shell_append(GTK_MENU_SHELL(menu), it);
 }
 
+static void add_cats(GtkWidget *menu) {
+  GtkWidget *it = gtk_menu_item_new_with_label("Gato"), *sub = gtk_menu_new();
+  GSList *group = NULL;
+  int now = look_current();
+  if (now < 0) {
+    GtkWidget *o = gtk_radio_menu_item_new_with_label(NULL, "Mi gato");
+    group = gtk_radio_menu_item_get_group(GTK_RADIO_MENU_ITEM(o));
+    gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(o), TRUE);
+    gtk_menu_shell_append(GTK_MENU_SHELL(sub), o);
+  }
+  for (guint i = 0; i < G_N_ELEMENTS(CATS); i++) {
+    GtkWidget *o = gtk_radio_menu_item_new_with_label(group, CATS[i].name);
+    group = gtk_radio_menu_item_get_group(GTK_RADIO_MENU_ITEM(o));
+    if ((int)i == now) gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(o), TRUE);
+    g_signal_connect(o, "activate", G_CALLBACK(menu_cat), GINT_TO_POINTER(i));
+    gtk_menu_shell_append(GTK_MENU_SHELL(sub), o);
+  }
+  gtk_menu_shell_append(GTK_MENU_SHELL(sub), gtk_separator_menu_item_new());
+  add_item(sub, "Traer uno del creador…", G_CALLBACK(menu_cat_file));
+  add_item(sub, "Diseñar uno en la web", G_CALLBACK(menu_cat_web));
+  gtk_menu_item_set_submenu(GTK_MENU_ITEM(it), sub);
+  gtk_menu_shell_append(GTK_MENU_SHELL(menu), it);
+}
+
 static void popup(GdkEvent *e, int i) {
   GtkWidget *m = gtk_menu_new();
-  if (i >= 0 && !is_widget(icons->pdata[i])) add_item(m, "Abrir", G_CALLBACK(menu_open));
-  else {
+  if (i >= 0 && !is_widget(icons->pdata[i])) {
+    add_item(m, "Abrir", G_CALLBACK(menu_open));
+    add_item(m, "Mover a la papelera…", G_CALLBACK(menu_trash));
+  } else {
     add_item(m, "Ordenar iconos", G_CALLBACK(menu_sort));
     add_item(m, "Abrir la carpeta del escritorio", G_CALLBACK(menu_folder));
     add_toggle(m, "Widget de música", W_MUSIC);
     add_toggle(m, "Widget de CPU y RAM", W_SYS);
+    add_cats(m);
     add_themes(m);
     add_item(m, "Salir de pixel-desk", G_CALLBACK(gtk_main_quit));
   }
@@ -932,6 +1028,7 @@ static gboolean on_key(GtkWidget *w, GdkEventKey *e, gpointer d) {
   (void)w; (void)d;
   static const struct { guint k; int dx, dy; } K[] = {{GDK_KEY_Left, -1, 0}, {GDK_KEY_Right, 1, 0}, {GDK_KEY_Up, 0, -1}, {GDK_KEY_Down, 0, 1}};
   if (e->keyval == GDK_KEY_Return || e->keyval == GDK_KEY_KP_Enter) { open_icon(selected); return TRUE; }
+  if (e->keyval == GDK_KEY_Delete) { trash_icon(selected); return TRUE; }
   if (e->keyval == GDK_KEY_Escape) { highlight(&selected, -1); return TRUE; }
   for (int k = 0; k < 4; k++) if (e->keyval == K[k].k) {
     DeskIcon *s = selected >= 0 ? icons->pdata[selected] : NULL;
@@ -1015,6 +1112,9 @@ int main(int argc, char **argv) {
   apply_theme();
   slots_file = data_file("icons-mini");
   widgets_file(FALSE);
+  char *mine = data_file("cat.json");
+  look_load(mine);
+  g_free(mine);
   read_icons();
   load_sample();
   music_start(on_music);

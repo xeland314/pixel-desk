@@ -18,6 +18,8 @@ function keys(light) {
 
 /** Capa de los planos translúcidos (cono, mancha): quedan fuera de la máscara. */
 export const LAYER_FX = 2;
+/** Siluetas con transparencia para la máscara de contorno: { material.uniforms.on }. */
+export const LAYER_MASK = 3;
 
 export function createLighting({ scene, world, box, ambient, sun, light, tickers, hourOverride }) {
   const K = keys(light);

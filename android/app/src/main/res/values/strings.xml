@@ -26,6 +26,12 @@
     <string name="hang_widget">COLGAR UN WIDGET</string>
     <string name="change_wallpaper">CAMBIAR EL FONDO</string>
     <string name="settings">AJUSTES</string>
+    <string name="change_cat">CAMBIAR DE GATO</string>
+    <string name="my_cat">Mi gato</string>
+    <string name="import_cat">TRAER UNO DEL CREADOR</string>
+    <string name="design_cat">DISEÑAR UNO EN LA WEB</string>
+    <string name="cat_changed">Tu gato ya está en la mesa</string>
+    <string name="not_a_cat">Ese archivo no trae un gato de Pixel Desk</string>
     <string name="search_widget">Buscar widget</string>
     <string name="work">trabajo</string>
     <string name="adjust">AJUSTAR</string>

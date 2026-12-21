@@ -251,7 +251,8 @@ Lo que tengas en la carpeta del escritorio (`~/Desktop` o la que diga
 `xdg-user-dirs`) sale sobre la escena, convertido a pixel-art al vuelo con el
 mismo método que `theme/icons.py`. Doble clic o `Enter` abre; arrastrar mueve y
 el sitio se recuerda. Un lanzador `.desktop` sin permiso de ejecución pregunta
-antes de ejecutarse. Para no verlos, `"icons": false` en `layout.json`.
+antes de ejecutarse. Clic derecho o `Supr` lo mueve a la papelera, tras
+preguntar. Para no verlos, `"icons": false` en `layout.json`.
 
 En la misma rejilla están los **widgets**, que se arrastran igual y con un clic
 abren su ventana:
@@ -265,6 +266,20 @@ abren su ventana:
 | `rack` | un LED por servidor y cuántos fallan | rack |
 
 `"widgets": ["sys", "calendar"]` en `layout.json` elige cuáles; `[]`, ninguno.
+
+## 🐾 Tu propio gato
+
+Clic derecho en la pared elige entre ocho gatos o trae uno hecho en el
+[creador](https://xeland314.github.io/pixel-desk/): el `.json` que guarda o la
+página `.html` que genera (de esa, el primer gato). Vale igual en la versión
+mínima y en [Android](android/).
+
+<img src="docs/img/gatos.png" alt="El menú de clic derecho con los ocho gatos de serie, y Domino, negro y blanco, en la mesa" width="100%">
+
+Un gato son seis colores (cuerpo, rayas, pecho, orejas, ojos y nariz) y, si
+quieres, píxeles pintados a mano. Los de solo colores siguen en 3D; los
+retocados se dibujan con los sprites de la versión mínima, que son los que se
+pintan en el creador. En los dos casos les da la luz de la hora.
 
 ## 🪶 Versión mínima en C
 
@@ -282,8 +297,8 @@ puede convivir con la completa. `--autostart` deja como fondo la última que
 instales con esa opción. Para compilarla a mano: `make -C mini` (gcc, make,
 pkg-config y las cabeceras de GTK 3).
 
-Clic derecho en la pared: ordenar iconos, encender o apagar los widgets, tema
-y salir. No tiene cuartos, paneles ni clima.
+Clic derecho en la pared: ordenar iconos, encender o apagar los widgets, gato,
+tema y salir; en un icono, abrirlo o moverlo a la papelera. No tiene cuartos, paneles ni clima.
 
 Sigue el tema claro u oscuro del sistema, también si cambia en marcha: en LXQt
 mira la paleta de sus aplicaciones; en los demás, `color-scheme` y el tema GTK.
@@ -448,6 +463,7 @@ tipos de archivo y los dispositivos
 | `~/.local/share/pixel-desk/calendar.json` | eventos del calendario |
 | `~/.local/share/pixel-desk/snippets.json` | comandos de la bóveda (se edita a mano) |
 | `~/.local/share/pixel-desk/bitacora.jsonl` | bitácora (solo añadir) y `reportes/` con los Markdown |
+| `~/.local/share/pixel-desk/cat.json` | el gato elegido (lo comparten la versión web y la mínima) |
 | `~/.config/pixel-desk/rack.json` | servidores del rack (lo escribes tú) |
 | `~/.local/share/pixel-desk/rack-order.json` | orden de racks y nodos que pones desde el cuarto (lo escribe la app) |
 | `~/.config/pixel-desk/weather.json` | coordenadas del clima de la ventana (`latitude`, `longitude`; por defecto Quito) |

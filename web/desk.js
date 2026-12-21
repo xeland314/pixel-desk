@@ -14,6 +14,8 @@ import { createPanels } from './panels.js';
 import { createDeskIcons } from './icons.js';
 import { WEATHER_CATS, POLL_MS, isAnimated, drawClouds, drawWeather, nextFlash, createGodRays } from './scene/weather.js';
 import { buildCat } from './cat.js';
+import { buildCatSprite } from './catsprite.js';
+import { createMenu } from './menu.js';
 import { createLighting, LAYER_FX } from './scene/lighting.js';
 import { createPostFx } from './scene/postfx.js';
 import snippetsPanel from './panels/snippets.js';
@@ -45,6 +47,16 @@ const C = {
   kw: '--tok-kw', str: '--tok-str', fn: '--tok-fn', num: '--tok-num',
 };
 for (const k in C) C[k] = tok(C[k]);
+
+const api = (path, init = {}) => fetch(path, { ...init, headers: { ...(init.headers || {}), 'X-Desk-Token': TOKEN } });
+
+// El gato elegido (cat.go): sus colores ocupan el lugar de los de la marca.
+let catInfo = null;
+try {
+  const r = await api('/api/cat');
+  if (r.ok) catInfo = await r.json();
+} catch (err) { console.warn('gato: sale el de serie', err); }
+const CAT_AT = [4, 21];      // x, z en la mesa
 
 // ── Render ──────────────────────────────────────────────────────────────────
 const canvas = document.getElementById('scene');
@@ -283,7 +295,7 @@ item('code', -12, 66, -34, (g) => {
 
 // Lanzador: la mascota, hecha con cajas y la paleta del sprite original.
 // Junto a su portátil: teclea de vez en cuando, duerme siestas, se estira…
-item('launcher', 4, 0, 21, (g) => {
+item('launcher', CAT_AT[0], 0, CAT_AT[1], (g) => {
   const rug = new THREE.Mesh(new THREE.CylinderGeometry(17, 17, 0.6, 24), new THREE.MeshLambertMaterial({ color: C.sand }));
   rug.scale.x = 1.7;
   rug.position.set(0, 0.3, 0);
@@ -301,8 +313,11 @@ item('launcher', 4, 0, 21, (g) => {
   });
   screen(g, 14, 10, lap.t, -19, 8.6, -0.6);
 
-  // El gato (poses y rutinas en cat.js).
-  return { tick: buildCat(g, C) };
+  // El gato: de cajas (poses y rutinas en cat.js) o, si lleva retoques, sprites.
+  if (!catInfo) return { tick: buildCat(g, C) };
+  if (catInfo.sprite) return { tick: buildCatSprite(g, C, { api, theme: THEME, at: CAT_AT }) };
+  const [orange, rust, cream, sand, brown, nose] = catInfo.cat.palette;
+  return { tick: buildCat(g, { ...C, orange, rust, cream, sand, brown, nose, z: C.cream }) };
 });
 
 // Música: tocadiscos; el disco gira a pasos, el brazo baja sobre el disco y
@@ -606,6 +621,7 @@ async function launch(it) {
 
 // ── Entrada ─────────────────────────────────────────────────────────────────
 const raycaster = new THREE.Raycaster();
+raycaster.layers.enable(LAYER_FX);      // el gato de sprites
 const pointer = new THREE.Vector2();
 function pick(ev) {
   const r = canvas.getBoundingClientRect();
@@ -639,11 +655,21 @@ addEventListener('pointerdown', (ev) => {
   if (ev.button !== 0 || ev.target !== canvas || panels.isOpen()) return;
   if (rooms.onDesk()) launch(pick(ev)); else rooms.clickOutside();
 });
-addEventListener('contextmenu', (ev) => ev.preventDefault());
 document.documentElement.addEventListener('mouseleave', clearHover);   // el puntero sale de la ventana
 // El lienzo nunca necesita foco: sin esto, el clic que abre un panel se lleva
 // el foco justo después de que el panel lo pone en su campo de texto.
 canvas.addEventListener('mousedown', (ev) => ev.preventDefault());
+
+function toggleTheme() {
+  const mode = THEME === 'light' ? 'dark' : 'light';
+  const next = new URLSearchParams(location.search);
+  next.set('theme', mode);
+  next.set('room', String(rooms.index + 1));
+  // El backend lo recuerda y cambia también el tema del sistema (theme.go).
+  api(`/api/theme?mode=${mode}`, { method: 'POST' })
+    .catch(() => {})
+    .finally(() => { location.search = next.toString(); });
+}
 
 addEventListener('keydown', (ev) => {
   if (panels.isOpen()) { panels.key(ev); return; }   // un modal abierto se queda con el teclado
@@ -653,14 +679,7 @@ addEventListener('keydown', (ev) => {
     return;
   }
   if (ev.key.toLowerCase() === 't' && !ev.ctrlKey) {
-    const mode = THEME === 'light' ? 'dark' : 'light';
-    const next = new URLSearchParams(location.search);
-    next.set('theme', mode);
-    next.set('room', String(rooms.index + 1));
-    // El backend lo recuerda y cambia también el tema del sistema (theme.go).
-    fetch(`/api/theme?mode=${mode}`, { method: 'POST', headers: { 'X-Desk-Token': TOKEN } })
-      .catch(() => {})
-      .finally(() => { location.search = next.toString(); });
+    toggleTheme();
     return;
   }
   if (!rooms.onDesk()) return;
@@ -763,7 +782,7 @@ const rooms = createRooms({
   ctxBase: {
     C,
     theme: THEME,
-    api: (path, init = {}) => fetch(path, { ...init, headers: { ...(init.headers || {}), 'X-Desk-Token': TOKEN } }),
+    api,
   },
   onChange: () => { clearHover(); dirty = true; },
 });
@@ -774,23 +793,32 @@ const panels = createPanels({
   ctxBase: {
     C,
     theme: THEME,
-    api: (path, init = {}) => fetch(path, { ...init, headers: { ...(init.headers || {}), 'X-Desk-Token': TOKEN } }),
+    api,
   },
 });
 
-createDeskIcons({
+const deskIcons = createDeskIcons({
   parent: document.getElementById('room-desk'),
   px: PX,
   active: () => !panels.isOpen(),
   widgets: {
     rooms,
     rackState: () => rackState,
-    api: (path) => fetch(path, { headers: { 'X-Desk-Token': TOKEN } }),
+    api,
     musicCmd,
     onMusic: (fn) => { tellMusic = () => fn(music, art); tellMusic(); },
   },
-  api: (path, init = {}) => fetch(path, { ...init, headers: { ...(init.headers || {}), 'X-Desk-Token': TOKEN } }),
+  api,
 });
+
+if (catInfo) {
+  createMenu({
+    api, theme: THEME, icons: deskIcons, cat: catInfo,
+    setTheme: toggleTheme,
+    reload: () => location.reload(),
+    active: () => !panels.isOpen(),
+  });
+} else addEventListener('contextmenu', (ev) => ev.preventDefault());
 
 // ── Alerta del rack en el CRT y vapor de la taza ────────────────────────────
 // Rack cada 30 s (cada 2 s hasta que acabe la primera ronda), CPU/temperatura cada 10 s.
