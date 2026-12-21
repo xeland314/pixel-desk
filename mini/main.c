@@ -670,6 +670,74 @@ static gboolean on_draw(GtkWidget *w, cairo_t *c, gpointer d) {
   return FALSE;
 }
 
+/** Lee una propiedad de 32 bits (ventanas o átomos); se libera con XFree. */
+static unsigned long prop32(Display *dpy, Window w, const char *name, Atom type, unsigned long **out) {
+  Atom got; int fmt; unsigned long n = 0, left; unsigned char *data = NULL;
+  *out = NULL;
+  if (XGetWindowProperty(dpy, w, XInternAtom(dpy, name, False), 0, 4096, False, type, &got, &fmt, &n, &left, &data) != Success || !data) return 0;
+  if (got != type || fmt != 32) { XFree(data); return 0; }
+  *out = (unsigned long *)data;
+  return n;
+}
+
+static gboolean is_desktop(Display *dpy, Window w) {
+  unsigned long *v, n = prop32(dpy, w, "_NET_WM_WINDOW_TYPE", XA_ATOM, &v);
+  gboolean yes = n && v[0] == XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_DESKTOP", False);
+  if (v) XFree(v);
+  return yes;
+}
+
+// ── Otros fondos (pcmanfm-qt --desktop, xfdesktop…) ─────────────────────────
+// Entre ventanas de tipo escritorio queda encima la última en aparecer. Si otra
+// llega después, la nuestra vuelve a subir; sigue debajo de las normales.
+static gboolean below_other(void) {
+  Display *dpy = GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
+  Window self = GDK_WINDOW_XID(gtk_widget_get_window(win));
+  unsigned long *v, n;
+  gboolean seen = FALSE, yes = FALSE;
+  gdk_x11_display_error_trap_push(gdk_display_get_default());
+  n = prop32(dpy, DefaultRootWindow(dpy), "_NET_CLIENT_LIST_STACKING", XA_WINDOW, &v);
+  for (unsigned long i = 0; i < n && !yes; i++) {   // de abajo a arriba
+    if (v[i] == self) seen = TRUE;
+    else if (seen) yes = is_desktop(dpy, v[i]);
+  }
+  if (v) XFree(v);
+  gdk_x11_display_error_trap_pop_ignored(gdk_display_get_default());
+  return yes;
+}
+
+static guint rising;
+
+static gboolean rise(gpointer d) {
+  (void)d;
+  // Si el otro fondo también insiste en subir, no pelear sin fin: 5 por minuto.
+  static gint64 since;
+  static int tries;
+  static gboolean asked;
+  if (!below_other()) { asked = FALSE; rising = 0; return G_SOURCE_REMOVE; }
+  if (!asked) {
+    gdk_window_raise(gtk_widget_get_window(win));
+    asked = TRUE;
+    return G_SOURCE_CONTINUE;
+  }
+  // xfwm4 no atiende esa petición en los escritorios: se vuelve a mostrar.
+  asked = FALSE;
+  gint64 now = g_get_monotonic_time();
+  if (now - since > 60 * G_USEC_PER_SEC) { since = now; tries = 0; }
+  if (tries++ < 5) { gtk_widget_hide(win); gtk_widget_show(win); }
+  rising = 0;
+  return G_SOURCE_REMOVE;
+}
+
+static GdkFilterReturn on_root(GdkXEvent *xev, GdkEvent *e, gpointer d) {
+  (void)e; (void)d;
+  static Atom stacking;
+  XEvent *x = xev;
+  if (!stacking) stacking = XInternAtom(x->xany.display, "_NET_CLIENT_LIST_STACKING", False);
+  if (x->type == PropertyNotify && x->xproperty.atom == stacking && !rising) rising = g_timeout_add(250, rise, NULL);
+  return GDK_FILTER_CONTINUE;
+}
+
 /** ¿La ventana activa tapa entera la zona útil? Entonces no hay nada que animar. */
 static gboolean covered(void) {
   Display *dpy = GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
@@ -683,7 +751,7 @@ static gboolean covered(void) {
   if (data) XFree(data);
   XWindowAttributes a, me;
   int x, y, mx, my;
-  if (other && other != self && XGetWindowAttributes(dpy, other, &a) && a.map_state == IsViewable && XGetWindowAttributes(dpy, self, &me)
+  if (other && other != self && !is_desktop(dpy, other) && XGetWindowAttributes(dpy, other, &a) && a.map_state == IsViewable && XGetWindowAttributes(dpy, self, &me)
       && XTranslateCoordinates(dpy, other, root, 0, 0, &x, &y, &child) && XTranslateCoordinates(dpy, self, root, 0, 0, &mx, &my, &child)) {
     int slack = 40;                             // la barra de título del marco no es de la ventana
     yes = x <= mx + room_for.x && y <= my + room_for.y + slack
@@ -969,6 +1037,11 @@ int main(int argc, char **argv) {
     g_object_unref(f);
   }
   gtk_widget_show_all(win);
+  if (desktop_mode) {
+    GdkWindow *root = gdk_get_default_root_window();
+    gdk_window_set_events(root, gdk_window_get_events(root) | GDK_PROPERTY_CHANGE_MASK);
+    gdk_window_add_filter(root, on_root, NULL);
+  }
   g_timeout_add(1000 / FPS, on_step, NULL);
   gtk_main();
   g_clear_object(&mon);
