@@ -15,7 +15,8 @@ rejilla 12 sin contorno (24 px, para paneles y listas).
     icons.py --all      todas las apps de Papirus (~3700, tarda unos minutos)
 
 Escribe en theme/auto-icons/; `theme.py install` lo incorpora al tema.
-Requiere python3-pyqt6 (para leer SVG) y python3-pil.
+Requiere python3-pyqt6 y python3-pil. Si Qt no sabe leer SVG, usa GdkPixbuf
+(python3-gi y librsvg2-common).
 """
 import os
 import re
@@ -46,7 +47,26 @@ def outline_color():
     return tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) + (255,)
 
 
+# PyQt6 puede venir sin el lector de SVG de Qt; GTK trae el suyo (librsvg).
+QT_SVG = b"svg" in [bytes(f) for f in QImageReader.supportedImageFormats()]
+
+
+def render_gtk(path, px):
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf, GLib
+    try:
+        p = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), px, px, False)
+    except GLib.Error:
+        return None
+    if not p.get_has_alpha():
+        p = p.add_alpha(False, 0, 0, 0)
+    return Image.frombuffer("RGBA", (px, px), p.get_pixels(), "raw", "RGBA", p.get_rowstride(), 1).copy()
+
+
 def render(path, px):
+    if not QT_SVG:
+        return render_gtk(path, px)
     reader = QImageReader(str(path))
     reader.setScaledSize(QSize(px, px))
     img = reader.read()

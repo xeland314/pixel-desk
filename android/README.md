@@ -27,6 +27,9 @@ pantalla de inicio a juego. Se pueden usar juntos o por separado.
   ejemplo), la habitación se dibuja dentro del propio inicio, detrás de los
   iconos, con todo lo anterior. Se para al abrir otra app o cuando un cajón la
   tapa. La pantalla de bloqueo se queda con el fondo del sistema.
+- **Si el sistema quita el fondo.** Algunos móviles (ZTE) cierran la app para
+  liberar memoria y Android vuelve entonces a la foto de antes. Con la app como
+  inicio, la habitación se dibuja ahí mismo; se apaga en los ajustes.
 
 ## El inicio
 
@@ -80,8 +83,9 @@ Android 8.1 o posterior.
 ```
 
 Al abrir la app hay botones para poner el fondo, usarla como inicio, ver la
-agenda en la pared, y encender o apagar el modo escritorio y los widgets. Donde no se puede poner un
-fondo animado, el primero elige entre la habitación y el fondo del sistema. Para
+agenda en la pared, y encender o apagar el modo escritorio y los widgets. Otro
+elige qué se ve en el inicio cuando no hay fondo animado: la habitación o el
+fondo del sistema. Para
 volver a tu inicio anterior: Ajustes → Apps → Apps predeterminadas.
 
 ## Cómo está hecho

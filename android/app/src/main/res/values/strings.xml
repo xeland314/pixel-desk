@@ -38,8 +38,8 @@
     <string name="pin_widget">¿Colgar «%s» en la pared?</string>
     <string name="pinned">Ya está en el cuarto de al lado</string>
     <string name="widget_gone">No disponible</string>
-    <string name="room_inside">FONDO: LA HABITACIÓN</string>
-    <string name="room_system">FONDO: EL DEL SISTEMA</string>
+    <string name="room_inside">EN EL INICIO: LA HABITACIÓN</string>
+    <string name="room_system">EN EL INICIO: EL FONDO DEL SISTEMA</string>
     <string name="desk_on">MODO ESCRITORIO: ENCENDIDO</string>
     <string name="desk_off">MODO ESCRITORIO: APAGADO</string>
     <string name="widgets_on">WIDGETS: ENCENDIDOS</string>

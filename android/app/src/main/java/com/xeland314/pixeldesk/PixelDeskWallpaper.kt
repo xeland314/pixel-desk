@@ -61,6 +61,8 @@ class PixelDeskWallpaper : WallpaperService() {
         override fun onCreate(holder: SurfaceHolder) {
             super.onCreate(holder)
             engines += this
+            // Desde ahora, si el sistema quita el fondo, el inicio la dibuja por su cuenta.
+            if (isHome) RoomView.wasWallpaper(this@PixelDeskWallpaper)
             onActive?.invoke()
         }
 

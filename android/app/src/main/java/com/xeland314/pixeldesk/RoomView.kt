@@ -15,9 +15,10 @@ import java.util.Calendar
 import java.util.Locale
 
 /**
- * La habitación dibujada dentro del inicio, detrás de los iconos. Es para los
- * móviles que no dejan elegir un fondo animado, como muchos Android Go: hace lo
- * mismo que [PixelDeskWallpaper], pero en la ventana del inicio, y se para en
+ * La habitación dibujada dentro del inicio, detrás de los iconos. Es para cuando
+ * no está de fondo animado: hay móviles que no dejan elegirlo, como muchos
+ * Android Go, y otros que lo quitan al cerrar la app para liberar memoria. Hace
+ * lo mismo que [PixelDeskWallpaper], pero en la ventana del inicio, y se para en
  * cuanto se abre otra app.
  */
 @SuppressLint("ViewConstructor")
@@ -201,10 +202,18 @@ class RoomView(context: Context, private val style: Style) : View(context) {
                 .any { pm.queryIntentActivities(Intent(it), 0).isNotEmpty() }
         }
 
-        /** La habitación va dentro del inicio: solo donde no se puede poner de fondo, y si no se ha apagado. */
-        fun enabled(context: Context) = !canPickLiveWallpaper(context) && prefs(context).getBoolean(ON, true)
+        /** Si se quiere la habitación detrás del inicio. De serie, donde no se puede poner de fondo. */
+        fun enabled(context: Context) = prefs(context).let { it.getBoolean(ON, !canPickLiveWallpaper(context)) }
+
+        /** Hay que dibujarla dentro del inicio: se quiere y no está ya de fondo. */
+        fun needed(context: Context) = enabled(context) && !PixelDeskWallpaper.active
 
         fun setEnabled(context: Context, on: Boolean) = prefs(context).edit().putBoolean(ON, on).apply()
+
+        /** Estuvo de fondo animado: se enciende, salvo que ya se eligiera otra cosa en los ajustes. */
+        fun wasWallpaper(context: Context) {
+            if (!prefs(context).contains(ON)) setEnabled(context, true)
+        }
 
         private fun prefs(context: Context) = context.getSharedPreferences("home", Context.MODE_PRIVATE)
 

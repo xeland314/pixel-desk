@@ -20,6 +20,7 @@ import android.widget.Toast
 /** El icono de la app: poner el fondo y elegirla como pantalla de inicio. */
 class MainActivity : Activity() {
     private lateinit var style: Style
+    private lateinit var roomButton: Button
     private lateinit var homeButton: Button
     private lateinit var agendaButton: Button
     private var widgetsButton: Button? = null
@@ -35,18 +36,13 @@ class MainActivity : Activity() {
             setPadding(16 * u, 0, 16 * u, 0)
         }
         box.addView(ImageView(this).apply { setImageResource(R.drawable.ic_cat) })
-        // Sin selector de fondos animados, la habitación se dibuja dentro del inicio.
         if (RoomView.canPickLiveWallpaper(this)) box.addView(button(R.string.set_wallpaper) { setWallpaper() })
-        else {
-            val room = button(R.string.room_inside) {}
-            fun show() = room.setText(if (RoomView.enabled(this)) R.string.room_inside else R.string.room_system)
-            room.setOnClickListener {
-                RoomView.setEnabled(this, !RoomView.enabled(this))
-                show()
-            }
-            show()
-            box.addView(room)
+        // Si no está de fondo animado, la habitación se dibuja dentro del inicio.
+        roomButton = button(R.string.room_inside) {
+            RoomView.setEnabled(this, !RoomView.enabled(this))
+            showRoom()
         }
+        box.addView(roomButton)
         homeButton = button(R.string.set_home) { setHome() }
         box.addView(homeButton)
         agendaButton = button(R.string.show_agenda) { requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), 2) }
@@ -69,12 +65,15 @@ class MainActivity : Activity() {
         setContentView(box)
     }
 
+    private fun showRoom() = roomButton.setText(if (RoomView.enabled(this)) R.string.room_inside else R.string.room_system)
+
     private fun showDesk() = deskButton.setText(if (DeskMode.enabled(this)) R.string.desk_on else R.string.desk_off)
 
     private fun showWidgets() = widgetsButton?.setText(if (Widgets.enabled(this)) R.string.widgets_on else R.string.widgets_off)
 
     override fun onResume() {
         super.onResume()
+        showRoom()                          // al ponerla de fondo se enciende sola
         val mine = isHome()
         homeButton.isEnabled = !mine
         agendaButton.visibility = if (Agenda.get(this).allowed) View.GONE else View.VISIBLE

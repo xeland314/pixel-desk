@@ -84,7 +84,7 @@ class LauncherActivity : Activity(), HomeView.Actions, SheetView.Actions, Folder
         }
         apps = Apps.get(this)
         apps.listener = ::refresh
-        PixelDeskWallpaper.onActive = ::showObjects
+        PixelDeskWallpaper.onActive = ::showRoom
         refresh()
         apps.reload()
     }
@@ -92,7 +92,7 @@ class LauncherActivity : Activity(), HomeView.Actions, SheetView.Actions, Folder
     override fun onDestroy() {
         // Al recrearse, la actividad nueva ya puso el suyo.
         if (apps.listener == ::refresh) apps.listener = null
-        if (PixelDeskWallpaper.onActive == ::showObjects) PixelDeskWallpaper.onActive = null
+        if (PixelDeskWallpaper.onActive == ::showRoom) PixelDeskWallpaper.onActive = null
         player.cancel()
         super.onDestroy()
     }
@@ -114,7 +114,7 @@ class LauncherActivity : Activity(), HomeView.Actions, SheetView.Actions, Folder
     override fun onStart() {
         super.onStart()
         // Se pudo encender o apagar en los ajustes.
-        room.visibility = if (RoomView.enabled(this)) View.VISIBLE else View.GONE
+        showRoom()
         desk.start()
         widgets.start()
         // Se pudieron encender o apagar en los ajustes.
@@ -123,6 +123,12 @@ class LauncherActivity : Activity(), HomeView.Actions, SheetView.Actions, Folder
         // Mientras no miraba se pudo desinstalar la app de alguno.
         val ids = widgets.ids
         if (slots?.items?.values?.any { it is Widget && it.id !in ids } == true) refresh()
+    }
+
+    /** La habitación va dentro del inicio mientras no esté de fondo; el sistema puede ponerlo o quitarlo en cualquier momento. */
+    private fun showRoom() {
+        room.visibility = if (RoomView.needed(this)) View.VISIBLE else View.GONE
+        showObjects()
     }
 
     /** Los objetos solo responden si lo que hay detrás es la habitación, de fondo o dentro del inicio. */
