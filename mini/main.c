@@ -817,17 +817,105 @@ static void menu_sort(GtkMenuItem *m, gpointer d) {
   layout_icons();
   desk_icons_save(icons, slots_file);
 }
-static void menu_theme(GtkMenuItem *m, gpointer d) {
-  (void)m; (void)d;
-  theme = !theme;
-  // El mismo archivo que usa pixel-desk para recordar el tema.
-  char *f = data_file("theme"), *dir = g_path_get_dirname(f);
-  g_mkdir_with_parents(dir, 0755);
-  g_file_set_contents(f, theme ? "light\n" : "dark\n", -1, NULL);
-  g_free(f); g_free(dir);
+// ── Tema claro u oscuro ─────────────────────────────────────────────────────
+typedef enum { AUTO, DARK_ONLY, LIGHT_ONLY } ThemeMode;
+static const char *MODES[] = {"auto", "dark", "light"};
+static ThemeMode theme_mode;
+static GSettings *desktop_conf;   // org.gnome.desktop.interface, si tiene color-scheme
+
+static char *lxqt_conf(void) {
+  const char *de = g_getenv("XDG_CURRENT_DESKTOP");
+  return de && strstr(de, "LXQt") ? g_build_filename(g_get_user_config_dir(), "lxqt", "lxqt.conf", NULL) : NULL;
+}
+
+/** ¿El sistema usa colores claros? Decide el fondo de las ventanas. */
+static gboolean system_light(void) {
+  GdkRGBA bg;
+  gboolean found = FALSE;
+  // LXQt: la paleta de sus aplicaciones Qt.
+  char *path = lxqt_conf(), *text = NULL;
+  if (path && g_file_get_contents(path, &text, NULL, NULL)) {
+    char **lines = g_strsplit(text, "\n", -1);
+    for (char **l = lines; *l; l++)
+      if (g_str_has_prefix(*l, "window_color=")) found = gdk_rgba_parse(&bg, g_strstrip(*l + strlen("window_color=")));
+    g_strfreev(lines);
+  }
+  g_free(text); g_free(path);
+  if (!found && desktop_conf) {
+    char *cs = g_settings_get_string(desktop_conf, "color-scheme");
+    int v = !strcmp(cs, "prefer-dark") ? 0 : !strcmp(cs, "prefer-light") ? 1 : -1;
+    g_free(cs);
+    if (v >= 0) return v;
+  }
+  if (!found) found = gtk_style_context_lookup_color(gtk_widget_get_style_context(win), "theme_bg_color", &bg);
+  return !found || 0.299 * bg.red + 0.587 * bg.green + 0.114 * bg.blue > 0.5;
+}
+
+static void apply_theme(void) {
+  int t = theme_mode == AUTO ? system_light() : theme_mode == LIGHT_ONLY;
+  if (t == theme) return;
+  theme = t;
+  if (!frame) return;   // aún sin mostrar
   last_min = -1;
   layout_icons();
   step();
+}
+
+static guint theme_id;
+static gboolean on_theme_wait(gpointer d) { (void)d; theme_id = 0; apply_theme(); return G_SOURCE_REMOVE; }
+static void system_changed(void) {   // un cambio de tema da varios avisos seguidos
+  if (theme_id) g_source_remove(theme_id);
+  theme_id = g_timeout_add(300, on_theme_wait, NULL);
+}
+
+static void watch_system(void) {
+  GSettingsSchemaSource *src = g_settings_schema_source_get_default();
+  GSettingsSchema *sch = src ? g_settings_schema_source_lookup(src, "org.gnome.desktop.interface", TRUE) : NULL;
+  if (sch && g_settings_schema_has_key(sch, "color-scheme")) {
+    desktop_conf = g_settings_new("org.gnome.desktop.interface");
+    g_signal_connect(desktop_conf, "changed::color-scheme", G_CALLBACK(system_changed), NULL);
+  }
+  if (sch) g_settings_schema_unref(sch);
+  g_signal_connect(gtk_settings_get_default(), "notify::gtk-theme-name", G_CALLBACK(system_changed), NULL);
+  g_signal_connect(gtk_settings_get_default(), "notify::gtk-application-prefer-dark-theme", G_CALLBACK(system_changed), NULL);
+  char *path = lxqt_conf();
+  if (!path) return;
+  GFile *f = g_file_new_for_path(path);
+  GFileMonitor *mon = g_file_monitor_file(f, G_FILE_MONITOR_NONE, NULL, NULL);   // vive lo que el programa
+  if (mon) g_signal_connect(mon, "changed", G_CALLBACK(system_changed), NULL);
+  g_object_unref(f); g_free(path);
+}
+
+static gboolean parse_mode(const char *name) {
+  for (int i = 0; i < 3; i++) if (name && g_str_has_prefix(name, MODES[i])) { theme_mode = i; return TRUE; }
+  return FALSE;
+}
+
+static void menu_theme(GtkMenuItem *m, gpointer d) {
+  if (!gtk_check_menu_item_get_active(GTK_CHECK_MENU_ITEM(m))) return;   // el que se desmarca
+  theme_mode = GPOINTER_TO_INT(d);
+  char *f = data_file("theme-mini"), *dir = g_path_get_dirname(f);
+  g_mkdir_with_parents(dir, 0755);
+  g_file_set_contents(f, MODES[theme_mode], -1, NULL);
+  g_free(f); g_free(dir);
+  apply_theme();
+}
+
+static void add_themes(GtkWidget *menu) {
+  static const char *LABELS[] = {"Según el sistema", "Oscuro", "Claro"};
+  GtkWidget *it = gtk_menu_item_new_with_label("Tema"), *sub = gtk_menu_new();
+  GSList *group = NULL;
+  for (int i = 0; i < 3; i++) {
+    GtkWidget *o = gtk_radio_menu_item_new_with_label(group, LABELS[i]);
+    group = gtk_radio_menu_item_get_group(GTK_RADIO_MENU_ITEM(o));
+    gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(o), i == (int)theme_mode);
+    gtk_menu_shell_append(GTK_MENU_SHELL(sub), o);
+    g_object_set_data(G_OBJECT(o), "modo", GINT_TO_POINTER(i));
+  }
+  // Se conectan al final: marcar el actual no debe contar como elegirlo.
+  for (GSList *l = group; l; l = l->next) g_signal_connect(l->data, "activate", G_CALLBACK(menu_theme), g_object_get_data(l->data, "modo"));
+  gtk_menu_item_set_submenu(GTK_MENU_ITEM(it), sub);
+  gtk_menu_shell_append(GTK_MENU_SHELL(menu), it);
 }
 
 static void menu_widget(GtkMenuItem *m, gpointer d) {
@@ -859,7 +947,7 @@ static void popup(GdkEvent *e, int i) {
     add_item(m, "Abrir la carpeta del escritorio", G_CALLBACK(menu_folder));
     add_toggle(m, "Widget de música", W_MUSIC);
     add_toggle(m, "Widget de CPU y RAM", W_SYS);
-    add_item(m, theme ? "Tema oscuro" : "Tema claro", G_CALLBACK(menu_theme));
+    add_themes(m);
     add_item(m, "Salir de pixel-desk", G_CALLBACK(gtk_main_quit));
   }
   gtk_menu_attach_to_widget(GTK_MENU(m), area, NULL);
@@ -966,7 +1054,7 @@ int main(int argc, char **argv) {
   char *theme_arg = NULL, *pose = NULL;
   GOptionEntry opts[] = {
     {"desktop", 0, 0, G_OPTION_ARG_NONE, &desktop_mode, "ventana de fondo de escritorio, detrás de todo", NULL},
-    {"theme", 0, 0, G_OPTION_ARG_STRING, &theme_arg, "dark o light (por defecto, el último usado)", "TEMA"},
+    {"theme", 0, 0, G_OPTION_ARG_STRING, &theme_arg, "auto (según el sistema), dark o light; por defecto, lo elegido en el menú", "TEMA"},
     {"width", 'w', 0, G_OPTION_ARG_INT, &w, "ancho en modo ventana", "PX"},
     {"height", 'h', 0, G_OPTION_ARG_INT, &h, "alto en modo ventana", "PX"},
     {"px", 0, 0, G_OPTION_ARG_INT, &force_u, "tamaño de un píxel de escena (0 = según la pantalla)", "N"},
@@ -983,12 +1071,15 @@ int main(int argc, char **argv) {
   }
   force_u = CLAMP(force_u, 0, 12);
   add_font();
+  win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+  if (theme_arg && !parse_mode(theme_arg)) g_printerr("tema desconocido: %s (auto, dark o light)\n", theme_arg);
   if (!theme_arg) {
-    char *f = data_file("theme");
-    g_file_get_contents(f, &theme_arg, NULL, NULL);
+    char *f = data_file("theme-mini");
+    if (g_file_get_contents(f, &theme_arg, NULL, NULL)) parse_mode(theme_arg);
     g_free(f);
   }
-  theme = theme_arg && g_str_has_prefix(theme_arg, "light");
+  watch_system();
+  apply_theme();
   slots_file = data_file("icons-mini");
   widgets_file(FALSE);
   read_icons();
@@ -999,7 +1090,6 @@ int main(int argc, char **argv) {
   cat_enter(SIT, g_get_monotonic_time() / 1e6, t.tm_hour >= 22 || t.tm_hour < 7);
   if (pose) cat_enter(!strcmp(pose, "sleep") ? SLEEP : !strcmp(pose, "belly") ? BELLY_IN : NAP_IN, g_get_monotonic_time() / 1e6, FALSE);
 
-  win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
   gtk_window_set_title(GTK_WINDOW(win), "pixel-desk-mini");
   area = gtk_drawing_area_new();
   gtk_container_add(GTK_CONTAINER(win), area);

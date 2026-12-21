@@ -270,7 +270,11 @@ instales con esa opción. Para compilarla a mano: `make -C mini` (gcc, make,
 pkg-config y las cabeceras de GTK 3).
 
 Clic derecho en la pared: ordenar iconos, encender o apagar los widgets, tema
-claro u oscuro y salir. No tiene cuartos, paneles ni clima.
+y salir. No tiene cuartos, paneles ni clima.
+
+Sigue el tema claro u oscuro del sistema, también si cambia en marcha: en LXQt
+mira la paleta de sus aplicaciones; en los demás, `color-scheme` y el tema GTK.
+Para fijar uno, menú → Tema o `--theme dark|light|auto`.
 
 ## 📱 Android
 
