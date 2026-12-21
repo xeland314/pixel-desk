@@ -9,7 +9,7 @@
 // Leer la carpeta, convertir a pixel-art y abrir está en icons.c, que comparte
 // con la versión mínima (mini/). GTK solo se toca desde su hilo, así que cada
 // llamada viaja en un g_idle_add. Se apagan con "icons": false en layout.json;
-// "widgets": ["music", "sys"] elige los widgets.
+// "widgets": ["music", "sys", "calendar", "board", "rack"] elige los widgets.
 package main
 
 /*
@@ -85,7 +85,8 @@ type deskItems struct {
 }
 
 // Los ids de widget llevan «/» delante: no pueden chocar con un archivo.
-var knownWidgets = []string{"music", "sys"}
+// calendar, board y rack abren su cuarto; la página los omite si no está en "rooms".
+var knownWidgets = []string{"music", "sys", "calendar", "board", "rack"}
 
 var deskMu sync.Mutex // archivo de huecos y conversión de iconos
 

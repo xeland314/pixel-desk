@@ -628,6 +628,12 @@ export default {
       enter() { if (!sel.c && sel.i < 0) { clampSel(); paintSel(); } },
       leave() { endDrag(false); if (editing) finishEdit(true); if (naming) finishNaming(true); disarm(); disarmSpace(); render(); },
       key,
+      peek() {
+        if (!loaded) return null;
+        const n = (id) => space().columns[id].length;
+        const next = space().columns.doing[0] || space().columns.todo[0];
+        return { space: space().name, todo: n('todo'), doing: n('doing'), done: n('done'), next: next ? next.text : '' };
+      },
     };
   },
 };

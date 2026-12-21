@@ -1,7 +1,9 @@
-// Widgets de la pared del cuarto 1: música y CPU/RAM. La versión en C tiene los
-// mismos (mini/widgets.c).
+// Widgets de la pared: música, CPU/RAM, calendario, tablero y rack. Los dos
+// primeros son los de la versión en C (mini/widgets.c). Salvo el de música, un
+// clic abre su ventana (rooms.js); los datos se los da el propio cuarto (peek).
 const LOAD_MS = 2000;
 const HIST = 32;
+const WATCH_MS = 1000;
 
 const BITS = {
   previous: ['1000100', '1001100', '1011100', '1111100', '1011100', '1001100', '1000100'],
@@ -31,11 +33,95 @@ function bits(name) {
   return s;
 }
 
-/** ctx: { api, active, onMusic(fn), musicCmd(cmd) } */
+const ROOM = { '/sys': 'monitor', '/calendar': 'calendar', '/board': 'board', '/rack': 'rack' };
+const BUILD = { '/music': musicWidget, '/sys': sysWidget, '/calendar': calendarWidget, '/board': boardWidget, '/rack': rackWidget };
+
+/** Un widget que solo resume un cuarto no sale si ese cuarto no está. */
+export const wanted = (id, { rooms }) => id === '/music' || id === '/sys' || (!!BUILD[id] && rooms.has(ROOM[id]));
+
+/** Qué hace un clic en el widget, o undefined. */
+export const opener = (id, { rooms }) => (ROOM[id] && rooms.has(ROOM[id]) ? () => rooms.open(ROOM[id]) : undefined);
+
+/** ctx: { api, rooms, rackState(), onMusic(fn), musicCmd(cmd) } */
 export function buildWidget(id, ctx) {
-  const root = el('div', `widget px-panel ${id === '/music' ? 'music' : 'sys'}`);
-  if (id === '/music') musicWidget(root, ctx); else sysWidget(root, ctx);
+  const root = el('div', `widget px-panel ${id.slice(1)}`);
+  if (opener(id, ctx)) root.classList.add('opens');
+  BUILD[id](root, ctx);
   return root;
+}
+
+/** Llama a `paint(estado)` cuando el estado cambia; se mira cada segundo. */
+function watch(get, paint) {
+  let last;
+  const look = () => {
+    const v = get(), key = JSON.stringify(v);
+    if (key === last) return;
+    last = key;
+    paint(v);
+  };
+  look();
+  setInterval(look, WATCH_MS);
+}
+
+const DAYS = ['DOM', 'LUN', 'MAR', 'MIE', 'JUE', 'VIE', 'SAB'];
+const MONTHS = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
+
+/** La hoja del día y lo próximo de la agenda. */
+function calendarWidget(root, { rooms }) {
+  const page = el('div', 'page');
+  const month = el('span'), day = el('b');
+  page.append(month, day);
+  const info = el('div', 'info');
+  const when = el('div', 'when'), title = el('div', 'text');
+  info.append(when, title);
+  root.append(page, info);
+  watch(() => [new Date().toDateString(), rooms.peek('calendar')], ([, next]) => {
+    const now = new Date();
+    month.textContent = `${DAYS[now.getDay()]} ${MONTHS[now.getMonth()]}`;
+    day.textContent = now.getDate();
+    when.textContent = next && next.title ? `${next.day} ${next.time}` : 'CALENDARIO';
+    title.textContent = next ? next.title || 'Nada en 7 días' : '';
+  });
+}
+
+/** Corcho con las cuentas de cada columna y la nota que toca. */
+function boardWidget(root, { rooms }) {
+  const head = el('div', 'counts');
+  const note = el('div', 'note');
+  const text = el('div', 'text');
+  note.append(text);
+  root.append(head, note);
+  watch(() => rooms.peek('board'), (b) => {
+    if (!b) return;
+    head.replaceChildren(el('span', 'name', b.space), ...[['todo', 'Por hacer'], ['doing', 'En progreso'], ['done', 'Hecho']].map(([k, label]) => {
+      const n = el('b', k, String(b[k]));
+      n.title = label;
+      return n;
+    }));
+    text.textContent = b.next || 'Sin notas pendientes';
+  });
+}
+
+const LEDS = 36;
+/** Un LED por nodo y cuántos fallan. */
+function rackWidget(root, { rackState }) {
+  const top = el('div', 'row');
+  const state = el('b');
+  top.append(el('span', '', 'SERVIDORES'), state);
+  const leds = el('div', 'leds');
+  const sum = el('div', 'text');
+  root.append(top, leds, sum);
+  watch(rackState, (r) => {
+    if (!r) return;
+    const seen = r.bad + r.warn + r.ok;
+    state.textContent = r.bad ? 'FALLO' : r.warn ? 'AVISO' : seen ? 'OK' : '…';
+    state.className = r.bad ? 'bad' : r.warn ? 'warn' : '';
+    const kinds = ['bad', 'warn', 'ok', 'wait'].flatMap((k) => Array(k === 'wait' ? Math.max(0, r.total - seen) : r[k]).fill(k));
+    leds.replaceChildren(...kinds.slice(0, LEDS).map((k) => el('i', k)));
+    sum.textContent = !r.total ? 'Sin nodos' : r.bad || r.warn
+      ? [r.bad && `${r.bad} ${r.bad > 1 ? 'caídos' : 'caído'}`, r.warn && `${r.warn} ${r.warn > 1 ? 'avisos' : 'aviso'}`, `${r.ok} bien`].filter(Boolean).join(' · ')
+      : `${r.ok} de ${r.total} bien`;
+  });
 }
 
 function musicWidget(root, { onMusic, musicCmd }) {
@@ -76,7 +162,7 @@ function musicWidget(root, { onMusic, musicCmd }) {
   });
 }
 
-function sysWidget(root, { api, active }) {
+function sysWidget(root, { api }) {
   const row = (name) => {
     const r = el('div', 'row');
     const v = el('b');
@@ -109,7 +195,7 @@ function sysWidget(root, { api, active }) {
   }
   const gb = (n) => (n / 2 ** 30).toFixed(1).replace('.', ',');
   async function poll() {
-    if (!root.isConnected || !active()) { prev = null; return; }
+    if (!root.isConnected) { prev = null; return; }
     try {
       const r = await api('/api/desktop/load');
       if (!r.ok) return;

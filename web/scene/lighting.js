@@ -27,7 +27,7 @@ export function createLighting({ scene, world, box, ambient, sun, light, tickers
 
   // ── Flexo: base, brazo articulado y pantalla, todo de cajas ───────────────
   const lamp = new THREE.Group();
-  lamp.position.set(-124, 0, 24);   // en la esquina: el cono no pisa el CRT
+  lamp.position.set(-69, 0, 14);    // en la esquina: el cono no pisa el CRT
   world.add(lamp);
   box(lamp, 12, 2, 10, '#5a5a6a', 0, 0, 0);               // base
   box(lamp, 2, 22, 2, '#8a8a9a', -3, 2, 0);               // brazo inferior
@@ -50,12 +50,12 @@ export function createLighting({ scene, world, box, ambient, sun, light, tickers
   for (let i = 0; i < 4; i++) plane(8 + i * 2, 7.5, 7 + i * 3, 26.25 - i * 7.5, 0.07);
   for (let i = 0; i < 3; i++) plane(18 - i * 5, 0.4, 20 - i * 6, 0.3 + i * 0.1, 0.1);
 
-  const lampLight = new THREE.PointLight('#ffb55a', 0, 150, 1.4);
-  lampLight.position.set(-120, 26, 30);
+  const lampLight = new THREE.PointLight('#ffb55a', 0, 260, 1);
+  lampLight.position.set(-48, 34, 62);   // desde delante: el gato se lee también de noche
   const crtLight = new THREE.PointLight('#4dff7a', 0, 90, 1.6);
-  crtLight.position.set(-92, 18, 24);
+  crtLight.position.set(-38, 18, 10);
   const ledLight = new THREE.PointLight('#5cff6a', 0, 26, 1.6);
-  ledLight.position.set(30, 6, 22);
+  ledLight.position.set(26, 6, 4);
   world.add(lampLight, crtLight, ledLight);
 
   const lerpKey = (a, b, t) => ({
@@ -89,7 +89,7 @@ export function createLighting({ scene, world, box, ambient, sun, light, tickers
     const tint = col('#3a3a8a');
     for (const [m, c0] of backdrop) m.color.copy(c0).multiplyScalar(f).lerp(tint.clone().multiplyScalar(0.3), 0.2 * k.dark);
     scene.background.copy(baseBg).multiplyScalar(f);
-    lampLight.intensity = night ? Math.PI * 1.6 : 0;
+    lampLight.intensity = night ? 180 * Math.min(1, k.dark / 0.3) : 0;
     crtLight.intensity = night ? Math.PI * 0.55 : 0;
     ledLight.intensity = night ? Math.PI * 0.35 : 0;
     for (const p of fx) p.visible = night;

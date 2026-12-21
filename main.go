@@ -12,12 +12,13 @@
 package main
 
 /*
-#cgo pkg-config: gtk+-3.0
+#cgo pkg-config: gtk+-3.0 gdk-x11-3.0 x11
 #cgo LDFLAGS: -l:libwebkit2gtk-4.1.so.0
 #include <gtk/gtk.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "stack.h"
 
 typedef struct _WebKitWebView WebKitWebView;
 typedef struct _WebKitSettings WebKitSettings;
@@ -150,6 +151,7 @@ static void pd_run(const char *url, int desktop, int accel, int w, int h, const 
   g_signal_connect(win, "destroy", G_CALLBACK(gtk_main_quit), NULL);
   webkit_web_view_load_uri((WebKitWebView *)pd_view, url);
   gtk_widget_show_all(win);
+  if (desktop) stack_keep_on_top(win);
 
   if (shot && shot[0]) {
     pd_shot_path = strdup(shot);
@@ -318,7 +320,7 @@ func main() {
 	software := flag.Bool("software", false, "desactivar aceleración por GPU")
 	theme := flag.String("theme", "dark", "tema de la escena: dark o light")
 	px := flag.Int("px", 3, "tamaño de un píxel de escena en pantalla (6 = grueso, 3 = fino, 2 = muy fino)")
-	room := flag.String("room", "1", "cuarto inicial: número en la lista de layout.json (1 = escritorio) o id (board, monitor, calendar, rack)")
+	room := flag.String("room", "1", "ventana abierta al arrancar: número en la lista de layout.json (1 = ninguna) o id (board, monitor, calendar, rack)")
 	shot := flag.String("shot", "", "guardar una captura PNG y salir")
 	shotMs := flag.Int("shot-ms", 2500, "espera antes de la captura (ms)")
 	flag.Parse()

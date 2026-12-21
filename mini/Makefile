@@ -6,8 +6,8 @@ ASSETS = ../android/app/src/main/assets
 FONTS = ../web/assets/fonts
 LIBS = $(shell pkg-config --libs $(PKGS)) -lm
 
-pixel-desk-mini: main.c widgets.c widgets.h ../icons.c ../icons.h scene.h resources.c
-	$(CC) $(ALL_CFLAGS) $(LDFLAGS) -o $@ main.c widgets.c ../icons.c resources.c $(LIBS)
+pixel-desk-mini: main.c widgets.c widgets.h ../icons.c ../icons.h ../stack.c ../stack.h scene.h resources.c
+	$(CC) $(ALL_CFLAGS) $(LDFLAGS) -o $@ main.c widgets.c ../icons.c ../stack.c resources.c $(LIBS)
 
 resources.c: mini.gresource.xml $(shell find $(ASSETS) -name '*.png')
 	glib-compile-resources --sourcedir=$(ASSETS) --sourcedir=$(FONTS) --generate-source --target=$@ $<

@@ -943,6 +943,18 @@ export default {
       leave() { if (form) closeForm(); disarm(); },
       key,
       step,
+      /** Lo próximo en 7 días; hoy no cuenta lo que ya pasó. */
+      peek() {
+        if (!loaded) return null;
+        const now = new Date();
+        const hm = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+        for (let i = 0; i < 7; i++) {
+          const d = addDays(now, i);
+          const ev = eventsOn(fmt(d), d).find((e) => i || !e.time || e.time >= hm);
+          if (ev) return { day: ['HOY', 'MAÑANA'][i] || DOW[dow(d)], time: ev.time || '', title: ev.title || '(sin título)' };
+        }
+        return { title: '' };
+      },
     };
   },
 };

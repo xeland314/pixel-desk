@@ -3,9 +3,9 @@
 # 🐈 pixel-desk
 
 **Un escritorio pixel-art 2.5D para Linux (X11).**<br>
-Tu fondo de escritorio es una casa de cinco cuartos: un escritorio donde cada
-objeto abre una app o una herramienta, un tablero de corcho, un monitor del
-sistema, un calendario y un rack de servidores.
+Tu fondo de escritorio es la habitación de un gato: cada objeto abre una app o
+una herramienta, tus carpetas cuelgan de la pared y los widgets se abren en un
+tablero de corcho, un calendario, un monitor del sistema y un rack de servidores.
 
 ![X11](https://img.shields.io/badge/X11-LXQt%20%2B%20xfwm4-f1a449?style=flat-square&labelColor=0b0b0b)
 ![Go](https://img.shields.io/badge/Go-WebKitGTK-f1a449?style=flat-square&labelColor=0b0b0b&logo=go&logoColor=f9e6c6)
@@ -17,7 +17,7 @@ sistema, un calendario y un rack de servidores.
 
 </div>
 
-<img src="docs/img/cuartos-tira.png" alt="Los cinco cuartos en miniatura: escritorio, tablero, monitor, calendario y rack" width="100%">
+<img src="docs/img/ventana-tablero.png" alt="El tablero de corcho abierto en una ventana en la parte de arriba, con el gato a la vista debajo" width="100%">
 
 ---
 
@@ -52,7 +52,7 @@ abre un ojo y vuelve a dormirse.
 </table>
 
 ### Claro y oscuro
-`T` alterna en vivo, en cualquier cuarto. El modo claro usa la paleta de los carruseles de
+`T` alterna en vivo, también con una ventana abierta. El modo claro usa la paleta de los carruseles de
 cover-creator-cli: blanco, tinta azul noche y naranja `#f97316`.
 
 <img src="docs/img/claro-oscuro.png" alt="La misma escena en modo oscuro y en modo claro, lado a lado" width="100%">
@@ -74,17 +74,19 @@ color que la escena.
 
 ## 🏠 Los cuartos
 
-`Tab` / `Shift+Tab` o las pestañas de arriba cambian de cuarto. Cada uno solo
-trabaja (consulta el sistema, la red o el disco) mientras lo estás mirando.
+El gato está siempre a la vista. Cada cuarto se abre en una ventana por encima
+con un clic en su widget (el de CPU/RAM abre el monitor), o con `Tab` /
+`Shift+Tab`, que las recorren. Se cierra con `Esc`, la ✕ o un clic en la escena.
+En pantallas de unos 1000 px de alto o más la ventana deja ver al gato debajo.
 
-¿Te sobra alguno? En `~/.config/pixel-desk/layout.json` eliges cuáles se ven
-y en qué orden (si no existe, salen todos; ver [`config/layout.json`](config/layout.json)):
+¿Te sobra alguno? En `~/.config/pixel-desk/layout.json` eliges cuáles hay
+y en qué orden los recorre `Tab` (si no existe, salen todos; ver [`config/layout.json`](config/layout.json)):
 
 ```json
 { "rooms": ["desk", "board", "calendar"] }
 ```
 
-El escritorio va siempre el primero. Los cambios se aplican al reiniciar.
+Sin su cuarto, el widget tampoco sale. Los cambios se aplican al reiniciar.
 
 ### 2 · Tablero de corcho
 Kanban de tres columnas (por hacer, en progreso, hecho) y una pizarra de
@@ -163,13 +165,13 @@ en `~/.local/share/pixel-desk/rack-order.json` (o `$XDG_DATA_HOME`), no en `rack
 
 | | Objeto | Abre |
 |---|---|---|
-| 📁 | Carpetas de la repisa | gestor de archivos (`pcmanfm-qt`) |
+| 📁 | Archivadores de la repisa | gestor de archivos (`pcmanfm-qt`) |
 | 🖥️ | Monitor CRT con reloj | terminal (`qterminal`) |
 | 📚 | Pila de libros (colores del resaltado de sintaxis) | VS Code |
 | 🐈 | El gato con su portátil | lanzador (`rofi -show drun`) |
 | 💿 | Tocadiscos | Spotify en su escritorio virtual (el 8). Seleccionado: `Espacio` pausa, `,` `.` cambian de pista y la etiqueta muestra qué suena |
 | 🪟 | Ventana en la pared | navegador (Brave) |
-| 🖼️ | Caballete | **bitácora rápida** (panel) |
+| 📓 | Cuaderno | **bitácora rápida** (panel) |
 | 🧰 | Cajón de arriba | **bóveda de comandos** (panel) |
 | 🔑 | Cajón de abajo | apagar / cerrar sesión |
 
@@ -185,7 +187,7 @@ rellenan antes de copiar. Los comandos viven en
 
 <img src="docs/img/panel-comandos.png" alt="Panel de la bóveda de comandos con una búsqueda y la lista filtrada" width="100%">
 
-### Bitácora rápida (caballete)
+### Bitácora rápida (cuaderno)
 Para las interrupciones del día: `Enter` anota con la hora puesta, `#etiqueta`
 o `Alt+1-4` clasifican (incidencia, cambio, consulta, nota), `↑` corrige la
 última y `Ctrl+E` exporta la semana a Markdown (y lo copia). El archivo
@@ -193,7 +195,7 @@ o `Alt+1-4` clasifican (incidencia, cambio, consulta, nota), `↑` corrige la
 
 <img src="docs/img/panel-bitacora.png" alt="Panel de bitácora con entradas del día etiquetadas" width="100%">
 
-**Controles:** ratón · `← →` mover · `Enter` abrir · `1-9` directo · `Tab` cuarto · `T` tema · `Ctrl+Q` salir
+**Controles:** ratón · `← →` mover · `Enter` abrir · `1-9` directo · `Tab` ventanas · `Esc` cerrar · `T` tema · `Ctrl+Q` salir
 
 ---
 
@@ -251,9 +253,18 @@ mismo método que `theme/icons.py`. Doble clic o `Enter` abre; arrastrar mueve y
 el sitio se recuerda. Un lanzador `.desktop` sin permiso de ejecución pregunta
 antes de ejecutarse. Para no verlos, `"icons": false` en `layout.json`.
 
-En la misma rejilla hay dos **widgets**: música (carátula, título y botones del
-reproductor, por MPRIS) y CPU/RAM. Se arrastran igual. `"widgets": ["sys"]` en
-`layout.json` elige cuáles; `[]`, ninguno.
+En la misma rejilla están los **widgets**, que se arrastran igual y con un clic
+abren su ventana:
+
+| Widget | Muestra | Abre |
+|---|---|---|
+| `music` | carátula, título y botones del reproductor (MPRIS) | |
+| `sys` | CPU y RAM | monitor |
+| `calendar` | el día y lo próximo de la agenda | calendario |
+| `board` | notas por columna y la que toca | tablero de corcho |
+| `rack` | un LED por servidor y cuántos fallan | rack |
+
+`"widgets": ["sys", "calendar"]` en `layout.json` elige cuáles; `[]`, ninguno.
 
 ## 🪶 Versión mínima en C
 
@@ -309,7 +320,7 @@ npm run stop       # cerrarlo
 |---|---|
 | `-desktop` | ventana `_NET_WM_WINDOW_TYPE_DESKTOP`: detrás de todo, a pantalla completa |
 | `-theme light` | arranca en modo claro (por defecto `dark`) |
-| `-room N` | arranca en otro cuarto: su número en la lista activa (1 = escritorio) o su id (`board`, `monitor`, `calendar`, `rack`) |
+| `-room N` | arranca con un cuarto abierto: su número en la lista activa (1 = ninguno) o su id (`board`, `monitor`, `calendar`, `rack`) |
 | `-px N` | tamaño del píxel: `3` por defecto (640×400 en 1920×1200), `6` grueso, `2` fino |
 | `-software` | sin aceleración por GPU |
 | `-shot f.png` | guarda una captura y sale |
@@ -443,7 +454,7 @@ tipos de archivo y los dispositivos
 | `~/.config/pixel-desk/calendar.json` | suscripciones ICS |
 | `~/.config/pixel-desk/monitor.json` | pantallas del monitor y servidores remotos |
 | `~/.config/pixel-desk/apps.json` | objetos del escritorio y qué abren |
-| `~/.config/pixel-desk/layout.json` | qué cuartos se ven y en qué orden (`rooms`) y si salen los iconos (`icons`); se lee al arrancar |
+| `~/.config/pixel-desk/layout.json` | qué cuartos hay y en qué orden (`rooms`), si salen los iconos (`icons`) y qué widgets (`widgets`); se lee al arrancar |
 | `~/.local/share/pixel-desk/icons-web.json`, `icons-mini` | sitio de cada icono del escritorio (versión web y mínima) |
 
 Se escriben de forma atómica, y si un archivo aparece corrupto se aparta como
@@ -461,13 +472,14 @@ sysinfo.go          monitor (/proc, /sys)    rack.go       comprobaciones del ra
 netdata.go          monitor de otras máquinas vía Netdata
 snippets.go         bóveda de comandos       bitacora.go   bitácora y exportación
 desktop.go icons.c  iconos de ~/Desktop en pixel-art (icons.c lo comparte mini/)
+stack.c             mantiene la ventana sobre otros fondos (lo comparte mini/)
 mini/               versión mínima en C con GTK3, sin WebKit
 android/            fondo animado e inicio para Android (Kotlin)
 mpris.go            tocadiscos ↔ reproductor por D-Bus
 config/             apps.json, monitor.json, rack.json, calendar.json, weather.json y layout.json de ejemplo
 web/desk.js         la escena (habitación, objetos, selección, entrada)
 web/cat.js          el gato: poses y rutinas (siesta, estiramiento, panza)
-web/rooms.js        gestor de cuartos        web/rooms/    tablero, monitor, calendario, rack
+web/rooms.js        ventanas de los cuartos  web/rooms/    tablero, monitor, calendario, rack
 web/icons.js        iconos del escritorio    web/widgets.js  música y CPU/RAM
 web/panels.js       paneles modales          web/panels/   bóveda de comandos y bitácora
 web/desk.css        HUD y etiquetas
