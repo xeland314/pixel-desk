@@ -105,8 +105,9 @@ class MainActivity : Activity() {
     }
 
     private fun pickCat() {
-        // Muchos gestores no conocen el tipo de los .json: se admite cualquiera y se mira dentro.
+        // Hay móviles que no conocen el tipo de los .json: se admiten también los desconocidos y se mira dentro.
         val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/html", "text/plain", "application/octet-stream"))
         try {
             @Suppress("DEPRECATION")           // sin AndroidX
             startActivityForResult(pick, PICK_CAT)

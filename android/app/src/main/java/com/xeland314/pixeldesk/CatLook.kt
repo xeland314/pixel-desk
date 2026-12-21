@@ -55,18 +55,11 @@ class CatLook private constructor(val name: String, val colors: IntArray, privat
 
     /** El atlas del gato con sus colores. */
     fun sheet(assets: AssetManager, theme: String, light: String, frames: Array<IntArray>): Bitmap {
-        val cat = pixels(assets, "$theme/$light/cat.png")
-        val day = if (light == "day") cat.copyOf() else pixels(assets, "$theme/day/cat.png")
-        paint(cat, day, pixels(assets, "cat-roles.png"), sheetWidth, frames)
-        return Bitmap.createBitmap(cat, sheetWidth, cat.size / sheetWidth, Bitmap.Config.ARGB_8888)
-    }
-
-    private var sheetWidth = 0
-
-    private fun pixels(assets: AssetManager, name: String): IntArray {
-        val b = assets.open(name).use { BitmapFactory.decodeStream(it) }!!
-        sheetWidth = b.width
-        return IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+        val atlas = load(assets, "$theme/$light/cat.png")
+        val cat = atlas.pixels()
+        val day = if (light == "day") cat.copyOf() else load(assets, "$theme/day/cat.png").pixels()
+        paint(cat, day, load(assets, "cat-roles.png").pixels(), atlas.width, frames)
+        return Bitmap.createBitmap(cat, atlas.width, atlas.height, Bitmap.Config.ARGB_8888)
     }
 
     companion object {
@@ -122,6 +115,23 @@ class CatLook private constructor(val name: String, val colors: IntArray, privat
             val list = List((a ?: return null).length()) { a.optString(it) }
             return if (list.all(HEX::matches)) list.map { it.substring(1).toInt(16) } else null
         }
+
+        /** Cada gato en su primer cuadro [f], de día. Lee el atlas una sola vez. */
+        fun faces(assets: AssetManager, theme: String, f: IntArray, looks: List<CatLook>): List<Bitmap> {
+            val day = load(assets, "$theme/day/cat.png").pixels(f[0], f[1], f[2], f[3])
+            val roles = load(assets, "cat-roles.png").pixels(f[0], f[1], f[2], f[3])
+            val only = arrayOf(intArrayOf(0, 0, f[2], f[3]))
+            return looks.map { look ->
+                val px = day.copyOf()
+                look.paint(px, day, roles, f[2], only)
+                Bitmap.createBitmap(px, f[2], f[3], Bitmap.Config.ARGB_8888)
+            }
+        }
+
+        private fun load(assets: AssetManager, name: String) = assets.open(name).use { BitmapFactory.decodeStream(it) }!!
+
+        private fun Bitmap.pixels(x: Int = 0, y: Int = 0, w: Int = width, h: Int = height) =
+            IntArray(w * h).also { getPixels(it, 0, w, x, y, w, h) }
 
         fun presets(assets: AssetManager): List<CatLook> {
             val all = JSONArray(assets.open("cats.json").use { it.readBytes().decodeToString() })
